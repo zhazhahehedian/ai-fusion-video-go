@@ -332,7 +332,7 @@ func (ScriptEpisodeDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd
 	if err != nil {
 		if err == sql.ErrNoRows {
 			if previous != nil {
-				return nil, nil
+				return authorizePreviousProject(ctx, q, previous, actorUserID)
 			}
 			return nil, apperr.NotFound("分集不存在")
 		}

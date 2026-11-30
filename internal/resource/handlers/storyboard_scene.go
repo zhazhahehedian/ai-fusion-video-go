@@ -202,13 +202,16 @@ type StoryboardSceneDelete struct{}
 func (StoryboardSceneDelete) ResourceType() resource.Type   { return resource.TypeStoryboardScene }
 func (StoryboardSceneDelete) Operation() resource.Operation { return resource.OpDelete }
 
-func (StoryboardSceneDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd resource.Command, actorUserID int64, _ *resource.Receipt) (*int64, error) {
+func (StoryboardSceneDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd resource.Command, actorUserID int64, previous *resource.Receipt) (*int64, error) {
 	del, err := asDelete(cmd)
 	if err != nil {
 		return nil, err
 	}
 	scene, err := q.GetStoryboardSceneByID(ctx, del.ID)
 	if err != nil {
+		if err == sql.ErrNoRows && previous != nil {
+			return authorizePreviousProject(ctx, q, previous, actorUserID)
+		}
 		return nil, missing(err, "分镜场次不存在")
 	}
 	pid, _, err := authorizeStoryboardEpisode(ctx, q, scene.EpisodeID, actorUserID)

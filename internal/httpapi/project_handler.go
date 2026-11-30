@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -21,8 +20,16 @@ func (d Deps) handleProjectPage(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, apperr.Unauthorized("未登录或登录已过期"))
 		return
 	}
-	pageNo := queryInt(r, "pageNo", 1)
-	pageSize := queryInt(r, "pageSize", 10)
+	pageNo, err := queryInt(r, "pageNo", 1)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	pageSize, err := queryInt(r, "pageSize", 10)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
 	result, err := d.Projects.Page(r.Context(), session.UserID, pageNo, pageSize)
 	if err != nil {
 		WriteError(w, r, err)
@@ -52,8 +59,8 @@ func (d Deps) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req createProjectReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	receipt, err := d.Commands.Execute(r.Context(), resource.CreateCommand{
@@ -68,14 +75,14 @@ func (d Deps) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 	WriteOK(w, receipt.Result)
 }
 
-func queryInt(r *http.Request, key string, fallback int) int {
+func queryInt(r *http.Request, key string, defaultVal int) (int, error) {
 	raw := r.URL.Query().Get(key)
 	if raw == "" {
-		return fallback
+		return defaultVal, nil
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil {
-		return fallback
+		return 0, apperr.BadRequest(key + " 必须为整数")
 	}
-	return n
+	return n, nil
 }

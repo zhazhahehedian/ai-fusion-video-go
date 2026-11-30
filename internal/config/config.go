@@ -53,12 +53,6 @@ func Load() (Config, error) {
 	cfg.AppEnv = env
 	cfg.LogLevel = level
 	cfg.LogFormat = format
-	if strings.TrimSpace(cfg.DatabaseURL) == "" {
-		return Config{}, fmt.Errorf("DATABASE_URL 未配置")
-	}
-	if strings.TrimSpace(cfg.RedisAddr) == "" {
-		return Config{}, fmt.Errorf("REDIS_ADDR 未配置")
-	}
 	return cfg, nil
 }
 

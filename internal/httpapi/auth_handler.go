@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/zhazhahehedian/ai-fusion-video-go/internal/apperr"
@@ -26,8 +25,8 @@ type refreshReq struct {
 
 func (d Deps) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var req registerReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	result, err := d.Auth.Register(r.Context(), req.Username, req.Password, req.ConfirmPassword, req.Nickname)
@@ -40,8 +39,8 @@ func (d Deps) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 func (d Deps) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req loginReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	result, err := d.Auth.Login(r.Context(), req.Username, req.Password)
@@ -54,8 +53,8 @@ func (d Deps) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (d Deps) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	var req refreshReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	result, err := d.Auth.Refresh(r.Context(), req.RefreshToken)

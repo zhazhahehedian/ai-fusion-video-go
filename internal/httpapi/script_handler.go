@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -78,8 +77,8 @@ func (d Deps) handleScriptUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req patchResourceReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	receipt, err := d.Commands.Execute(r.Context(), resource.PatchCommand{
@@ -108,8 +107,8 @@ func (d Deps) handleScriptReplaceSource(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req replaceSourceReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	receipt, err := d.Commands.Execute(r.Context(), resource.SourceCommand{
@@ -232,8 +231,8 @@ func (d Deps) handleChildCreate(w http.ResponseWriter, r *http.Request, resType 
 		return
 	}
 	var req createChildReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	if req.ParentID <= 0 {
@@ -271,8 +270,8 @@ func (d Deps) handleResourcePatch(w http.ResponseWriter, r *http.Request, resTyp
 		return
 	}
 	var req patchResourceReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	if req.ParentVersion != nil && req.AssetVersion != nil && *req.ParentVersion != *req.AssetVersion {

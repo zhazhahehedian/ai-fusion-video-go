@@ -43,6 +43,9 @@ func optionalJSON(v any) (json.RawMessage, error) {
 	if v == nil {
 		return json.RawMessage("{}"), nil
 	}
+	if _, ok := v.(map[string]any); !ok {
+		return nil, apperr.BadRequest("字段类型必须是 JSON 对象")
+	}
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, apperr.BadRequest(fmt.Sprintf("字段不是合法 JSON: %v", err))
@@ -53,6 +56,9 @@ func optionalJSON(v any) (json.RawMessage, error) {
 func optionalJSONArray(v any) (json.RawMessage, error) {
 	if v == nil {
 		return json.RawMessage("[]"), nil
+	}
+	if _, ok := v.([]any); !ok {
+		return nil, apperr.BadRequest("字段类型必须是 JSON 数组")
 	}
 	raw, err := json.Marshal(v)
 	if err != nil {

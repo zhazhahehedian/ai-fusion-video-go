@@ -10,7 +10,35 @@
 - 执行前判断：`internal/generation/worker.go` 的 `gateExecution`
 - 身份：`Repository.ExecutionPermitted`
 
-领取使用 `FOR UPDATE SKIP LOCKED`，写入 `owner_instance_id` 和 `owner_epoch`。心跳必须仍持有未过期租约。丢失租约的写入返回 `LEASE_LOST`。
+领取使用 `FOR UPDATE SKIP LOCKED`，写入 `owner_instance_id` 和 `owner_epoch`（自增代数）。心跳必须仍持有未过期租约。丢失租约的写入返回 `LEASE_LOST`。
+
+### Fencing 防脑裂时序
+
+```mermaid
+sequenceDiagram
+  participant A as Worker A (epoch=1)
+  participant DB as MySQL
+  participant B as Worker B (epoch=2)
+  A->>DB: Claim 成功 (RUNNING, epoch=1, lease=T+90s)
+  Note over A: 卡顿或网络中断 > 90s，心跳断开
+  B->>DB: 租约到期后 Claim 接管 (epoch=2, lease=T+190s)
+  A->>DB: 醒来尝试写回 Succeed(owner=A, epoch=1)
+  DB-->>A: SelectLeasedJobForUpdate 0 行 → LEASE_LOST
+  Note over DB: B 的状态与结果不受旧 Worker 覆盖
+```
+
+### 为什么同时有 `dispatch_lock` 与 `SKIP LOCKED`
+
+`Claim` 先锁单行 `afv_generation_dispatch_lock`，再执行 `SelectClaimCandidates ... FOR UPDATE SKIP LOCKED`。原因是额度校验（`CountPermitHeldByActor < MaxUserRemoteJobs`）跨多条作业行，单靠 `SKIP LOCKED` 无法防止两个实例同时数出“7/8”后并发超发。代价是跨实例领取串行化（短事务）；高吞吐场景可拆成按用户/模型分桶锁。
+
+### 候选集合与 Outbox 边界
+
+- 远端生成仅领取 `READY` / `WAITING`（到达 `next_poll_at`）及租约过期的 `RUNNING`，不把待人工核实的 `NEEDS_REVIEW` 或终态 `UNKNOWN_SUBMISSION` 重新拉回 `RUNNING`。
+- 媒体队列仅领取 `WAITING`（到达 `next_run_at`）及租约过期的 `RUNNING`，保证新入队的 `QUEUED` 任务严格经过 `MEDIA_JOB_ACCEPTED` 发件箱投递。
+
+### 优雅停机收尾
+
+进程收到 `SIGINT`/`SIGTERM` 后取消外层 `gctx` 停止领取新任务；正在落盘的状态收尾（`BeginSubmission` / `WaitForNextPoll` / `Succeed` / `Fail` / `Cancel`）使用 `context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)`，避免停机瞬间截断数据库写入而人为制造 `UNKNOWN_SUBMISSION`。
 
 ## 截止时间
 

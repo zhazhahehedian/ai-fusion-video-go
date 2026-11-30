@@ -150,13 +150,16 @@ type AssetDelete struct{}
 func (AssetDelete) ResourceType() resource.Type   { return resource.TypeAsset }
 func (AssetDelete) Operation() resource.Operation { return resource.OpDelete }
 
-func (AssetDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd resource.Command, actorUserID int64, _ *resource.Receipt) (*int64, error) {
+func (AssetDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd resource.Command, actorUserID int64, previous *resource.Receipt) (*int64, error) {
 	del, err := asDelete(cmd)
 	if err != nil {
 		return nil, err
 	}
 	row, err := q.GetAssetByID(ctx, del.ID)
 	if err != nil {
+		if err == sql.ErrNoRows && previous != nil {
+			return authorizePreviousProject(ctx, q, previous, actorUserID)
+		}
 		return nil, missing(err, "资产不存在")
 	}
 	projectID, err := assetProject(row)
@@ -407,13 +410,16 @@ type AssetItemDelete struct{}
 func (AssetItemDelete) ResourceType() resource.Type   { return resource.TypeAssetItem }
 func (AssetItemDelete) Operation() resource.Operation { return resource.OpDelete }
 
-func (AssetItemDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd resource.Command, actorUserID int64, _ *resource.Receipt) (*int64, error) {
+func (AssetItemDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd resource.Command, actorUserID int64, previous *resource.Receipt) (*int64, error) {
 	del, err := asDelete(cmd)
 	if err != nil {
 		return nil, err
 	}
 	item, err := q.GetAssetItemByID(ctx, del.ID)
 	if err != nil {
+		if err == sql.ErrNoRows && previous != nil {
+			return authorizePreviousProject(ctx, q, previous, actorUserID)
+		}
 		return nil, missing(err, "子资产不存在")
 	}
 	asset, err := q.GetAssetByID(ctx, item.AssetID)

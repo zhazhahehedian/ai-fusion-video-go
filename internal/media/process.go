@@ -40,6 +40,7 @@ func (r *ProcessRunner) Run(ctx context.Context, argv []string, workDir string, 
 
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = workDir
+	configureProcessGroup(cmd)
 	output := newCappedBuffer(r.MaxOutputBytes)
 	cmd.Stdout = output
 	cmd.Stderr = output
@@ -61,9 +62,7 @@ func (r *ProcessRunner) Run(ctx context.Context, argv []string, workDir string, 
 	// killWait 必须等 Wait 返回后再读输出。超时后 Wait 仍可能往缓冲区写，
 	// 缓冲区自己加锁，这里返回“进程仍未退出”，不再和 Wait 抢同一块裸 buffer。
 	killWait := func() error {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
+		killProcessGroup(cmd)
 		select {
 		case err := <-done:
 			return err

@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -22,8 +21,8 @@ func (d Deps) handleGenerationEcho(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req echoEnqueueReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	result, err := d.Generation.EnqueueEcho(r.Context(), session.UserID, generation.EchoRequest{

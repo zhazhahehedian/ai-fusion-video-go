@@ -57,6 +57,9 @@ func TestOptionalJSONDoesNotSwallowMarshalError(t *testing.T) {
 	if raw, err := optionalJSON(make(chan int)); err == nil || string(raw) == "{}" {
 		t.Fatalf("marshal error must not become {}, got (%s, %v)", raw, err)
 	}
+	if raw, err := optionalJSON([]any{"not-object"}); err == nil || string(raw) == "{}" {
+		t.Fatalf("array must not pass optionalJSON, got (%s, %v)", raw, err)
+	}
 	raw, err := optionalJSON(nil)
 	if err != nil || string(raw) != "{}" {
 		t.Fatalf("nil object = (%s, %v)", raw, err)
@@ -68,6 +71,9 @@ func TestOptionalJSONDoesNotSwallowMarshalError(t *testing.T) {
 
 	if raw, err := optionalJSONArray(make(chan int)); err == nil || string(raw) == "[]" {
 		t.Fatalf("marshal error must not become [], got (%s, %v)", raw, err)
+	}
+	if raw, err := optionalJSONArray(map[string]any{"not": "array"}); err == nil || string(raw) == "[]" {
+		t.Fatalf("object must not pass optionalJSONArray, got (%s, %v)", raw, err)
 	}
 	raw, err = optionalJSONArray(nil)
 	if err != nil || string(raw) != "[]" {

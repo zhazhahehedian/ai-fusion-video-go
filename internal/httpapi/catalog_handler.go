@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -141,8 +140,8 @@ func (d Deps) handleStoryboardItemFrame(w http.ResponseWriter, r *http.Request) 
 		RequestID string         `json:"requestId"`
 		Patch     map[string]any `json:"patch"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	frame, _ := req.Patch["frameType"].(string)
@@ -361,12 +360,17 @@ func (d Deps) taskPage(w http.ResponseWriter, r *http.Request, image bool) {
 		WriteError(w, r, apperr.Unauthorized("未登录或登录已过期"))
 		return
 	}
-	pageNo := queryInt(r, "pageNo", 1)
-	pageSize := queryInt(r, "pageSize", 10)
-	var (
-		page any
-		err  error
-	)
+	pageNo, err := queryInt(r, "pageNo", 1)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	pageSize, err := queryInt(r, "pageSize", 10)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	var page any
 	if image {
 		page, err = d.Content.ImageTaskPage(r.Context(), session.UserID, pageNo, pageSize)
 	} else {
@@ -386,8 +390,8 @@ func (d Deps) handleOwnedCreate(w http.ResponseWriter, r *http.Request, resType 
 		return
 	}
 	var req createOwnedReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	if projectRequired && (req.ProjectID == nil || *req.ProjectID <= 0) {
@@ -422,8 +426,8 @@ func (d Deps) handleScopedPatch(w http.ResponseWriter, r *http.Request, resType 
 		return
 	}
 	var req patchResourceReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	if len(req.Patch) != len(allowed) {
@@ -492,8 +496,8 @@ func (d Deps) handleClearContent(w http.ResponseWriter, r *http.Request, resType
 		RequestID string `json:"requestId"`
 		Version   int32  `json:"version"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		WriteError(w, r, apperr.BadRequest("请求体无效"))
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, r, err)
 		return
 	}
 	receipt, err := d.Commands.Execute(r.Context(), resource.ClearCommand{

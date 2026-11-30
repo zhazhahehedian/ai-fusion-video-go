@@ -368,7 +368,7 @@ const selectMediaClaimCandidate = `-- name: SelectMediaClaimCandidate :one
 SELECT id, kind, cancel_requested
 FROM afv_media_job
 WHERE (
-    (status IN ('QUEUED', 'WAITING') AND next_run_at <= UTC_TIMESTAMP(6))
+    (status = 'WAITING' AND next_run_at <= UTC_TIMESTAMP(6))
     OR (status = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6))
   )
 ORDER BY next_run_at, id

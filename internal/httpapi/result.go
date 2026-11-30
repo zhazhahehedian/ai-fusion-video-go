@@ -3,11 +3,25 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/zhazhahehedian/ai-fusion-video-go/internal/apperr"
 	"github.com/zhazhahehedian/ai-fusion-video-go/internal/logging"
 )
+
+// decodeJSON preserves exact int64 precision in map[string]any via UseNumber and rejects trailing tokens.
+func decodeJSON(r *http.Request, dst any) error {
+	dec := json.NewDecoder(r.Body)
+	dec.UseNumber()
+	if err := dec.Decode(dst); err != nil {
+		return apperr.BadRequest("请求体无效")
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return apperr.BadRequest("请求体无效")
+	}
+	return nil
+}
 
 // Result mirrors Java CommonResult: {code, msg, data}, code 0 = success.
 type Result struct {

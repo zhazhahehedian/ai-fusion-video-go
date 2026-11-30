@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"sync"
 	"time"
-
-	"github.com/zhazhahehedian/ai-fusion-video-go/internal/apperr"
 )
 
 type Worker struct {
@@ -124,6 +122,10 @@ func (w *Worker) track(claim Claim, add bool) {
 	delete(w.active, claim)
 }
 
+func (w *Worker) finishCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+}
+
 func (w *Worker) execute(ctx context.Context, initial Job) error {
 	job := initial
 	claim := job.Claim()
@@ -137,7 +139,9 @@ func (w *Worker) execute(ctx context.Context, initial Job) error {
 		return err
 	}
 	if stop, state, code, msg := gateExecution(permitted, job.CancelRequested, job.Phase, now, job.DeadlineAt); stop {
-		return w.repo.Fail(ctx, claim, state, code, msg)
+		fctx, cancel := w.finishCtx(ctx)
+		defer cancel()
+		return w.repo.Fail(fctx, claim, state, code, msg)
 	}
 
 	switch job.Phase {
@@ -145,14 +149,20 @@ func (w *Worker) execute(ctx context.Context, initial Job) error {
 		return w.submitStub(ctx, claim, job)
 	case PhaseSubmitting:
 		if job.ProviderTaskID == nil || *job.ProviderTaskID == "" {
-			return w.repo.Fail(ctx, claim, StateUnknownSubmission, "UNKNOWN_SUBMISSION",
+			fctx, cancel := w.finishCtx(ctx)
+			defer cancel()
+			return w.repo.Fail(fctx, claim, StateUnknownSubmission, "UNKNOWN_SUBMISSION",
 				"提交阶段崩溃且无供应商任务标识，禁止盲目重提")
 		}
-		return w.repo.WaitForNextPoll(ctx, claim, 1, PhasePolling, nil, nil)
+		fctx, cancel := w.finishCtx(ctx)
+		defer cancel()
+		return w.repo.WaitForNextPoll(fctx, claim, 1, PhasePolling, nil, nil)
 	case PhasePolling, PhaseIngesting:
 		return w.finishStub(ctx, claim, job)
 	default:
-		return w.repo.Fail(ctx, claim, StateFailed, "UNSUPPORTED_PHASE", "不支持的执行阶段: "+job.Phase)
+		fctx, cancel := w.finishCtx(ctx)
+		defer cancel()
+		return w.repo.Fail(fctx, claim, StateFailed, "UNSUPPORTED_PHASE", "不支持的执行阶段: "+job.Phase)
 	}
 }
 
@@ -198,36 +208,32 @@ func (w *Worker) submitStub(ctx context.Context, claim Claim, job Job) error {
 	}
 
 	providerTaskID := "echo-" + job.ID
-	if err := w.repo.BeginSubmission(ctx, claim, *attemptID, providerTaskID); err != nil {
+	// 外部提交完成后的状态落盘不受优雅停机 cancel 截断，避免人为制造 UNKNOWN_SUBMISSION。
+	fctx, cancel := w.finishCtx(ctx)
+	defer cancel()
+	if err := w.repo.BeginSubmission(fctx, claim, *attemptID, providerTaskID); err != nil {
 		return err
 	}
 	// 释放租约，改为 WAITING；下次到点再 poll，不占线程。
-	return w.repo.WaitForNextPoll(ctx, claim, 1, PhasePolling, nil, nil)
+	return w.repo.WaitForNextPoll(fctx, claim, 1, PhasePolling, nil, nil)
 }
 
 func (w *Worker) finishStub(ctx context.Context, claim Claim, job Job) error {
-	var prompt string
 	var input struct {
 		Prompt string `json:"prompt"`
 	}
 	_ = json.Unmarshal(job.InputJSON, &input)
-	prompt = input.Prompt
 
 	result, err := json.Marshal(map[string]any{
 		"state": "SUCCEEDED",
 		"outputs": []map[string]any{
-			{"text": "echo: " + prompt},
+			{"text": "echo: " + input.Prompt},
 		},
 	})
 	if err != nil {
 		return err
 	}
-	if err := w.repo.Succeed(ctx, claim, result); err != nil {
-		var ae *apperr.Error
-		if errors.As(err, &ae) {
-			return err
-		}
-		return err
-	}
-	return nil
+	fctx, cancel := w.finishCtx(ctx)
+	defer cancel()
+	return w.repo.Succeed(fctx, claim, result)
 }

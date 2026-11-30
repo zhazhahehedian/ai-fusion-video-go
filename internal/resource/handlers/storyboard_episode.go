@@ -205,13 +205,16 @@ func (StoryboardEpisodeDelete) ResourceType() resource.Type {
 }
 func (StoryboardEpisodeDelete) Operation() resource.Operation { return resource.OpDelete }
 
-func (StoryboardEpisodeDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd resource.Command, actorUserID int64, _ *resource.Receipt) (*int64, error) {
+func (StoryboardEpisodeDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd resource.Command, actorUserID int64, previous *resource.Receipt) (*int64, error) {
 	del, err := asDelete(cmd)
 	if err != nil {
 		return nil, err
 	}
 	row, err := q.GetStoryboardEpisodeByID(ctx, del.ID)
 	if err != nil {
+		if err == sql.ErrNoRows && previous != nil {
+			return authorizePreviousProject(ctx, q, previous, actorUserID)
+		}
 		return nil, missing(err, "分镜集不存在")
 	}
 	board, err := q.GetStoryboardByID(ctx, row.StoryboardID)

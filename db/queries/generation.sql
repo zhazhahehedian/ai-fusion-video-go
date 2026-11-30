@@ -90,8 +90,6 @@ FROM afv_remote_generation_job
 WHERE (
     (state IN ('READY', 'WAITING') AND next_poll_at <= UTC_TIMESTAMP(6))
     OR (state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6))
-    OR state = 'NEEDS_REVIEW'
-    OR (state = 'UNKNOWN_SUBMISSION' AND (permit_held = TRUE OR phase <> 'FINISHED'))
   )
 ORDER BY next_poll_at, id
 LIMIT 128

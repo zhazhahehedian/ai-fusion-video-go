@@ -10,7 +10,11 @@
 - 哈希：`internal/resource/hash.go`
 - 各资源的 Authorize / Apply：`internal/resource/handlers/`
 
-同一 `(actor, requestId)` 只能有一条命令。请求体经 `HashCommand` 得到 SHA-256。相同哈希重放返回原来的回执；不同内容返回 409。Authorize 与 Apply 在同一个事务里，先锁再写。
+同一 `(actor, requestId)` 只能有一条命令。请求体经 `HashCommand` 得到 SHA-256。相同哈希重放返回原来的回执；不同内容返回 409。Authorize 与 Apply 在同一个 `READ COMMITTED` 事务里，先锁再写。
+
+- **为什么用 `READ COMMITTED`**：在 InnoDB 默认 `REPEATABLE READ` 下，`INSERT ... ON DUPLICATE KEY UPDATE` 与唯一键 `FOR UPDATE` 容易引入间隙锁死锁；`READ COMMITTED` 只锁命中行本身。
+- **为什么重放也要先走 `Authorize`**：权限可能随时间变化。所有资源删除处理器（剧本分集/场次、分镜集/场次/镜头、资产/子资产）在目标行已软删且命中历史回执时，都会从 `previous.Changes` 中取出 `projectId` 重新核验当前用户是否仍拥有该项目，防止失权后继续重放读取旧回执。
+- **字段与版本强校验**：`optionalJSON` / `optionalJSONArray` 分别校验 JSON 对象/数组类型，非法类型返回 400；父子联动写入后均校验受影响行数 `== 1`。
 
 每条 `resource.Change` 写入 `afv_resource_revision`。`changedFields` 在提交时按字母序排列。map 的遍历顺序不稳定，不排序会导致同一命令的修订 JSON 在两次运行里不同。
 

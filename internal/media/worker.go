@@ -82,6 +82,10 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 }
 
+func (w *Worker) finishCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+}
+
 func (w *Worker) runOne(ctx context.Context) {
 	job, err := w.repo.Claim(ctx, w.instance)
 	if err != nil {
@@ -102,7 +106,9 @@ func (w *Worker) runOne(ctx context.Context) {
 		slog.String("status", job.Status),
 	)
 	if job.CancelRequested {
-		err = w.repo.Cancel(ctx, claim, "已取消", "任务在执行前被取消")
+		fctx, cancel := w.finishCtx(ctx)
+		defer cancel()
+		err = w.repo.Cancel(fctx, claim, "已取消", "任务在执行前被取消")
 	} else {
 		var now time.Time
 		now, err = w.repo.Now(ctx)
@@ -111,13 +117,17 @@ func (w *Worker) runOne(ctx context.Context) {
 			return
 		}
 		if now.After(job.DeadlineAt) {
-			err = w.repo.Fail(ctx, claim, "已超时", "媒体任务超过截止时间")
+			fctx, cancel := w.finishCtx(ctx)
+			defer cancel()
+			err = w.repo.Fail(fctx, claim, "已超时", "媒体任务超过截止时间")
 		} else {
 			switch job.Kind {
 			case KindFFmpegVersion:
 				err = w.runFFmpegVersion(ctx, claim)
 			default:
-				err = w.repo.Fail(ctx, claim, "不支持", "不支持的媒体任务类型: "+job.Kind)
+				fctx, cancel := w.finishCtx(ctx)
+				defer cancel()
+				err = w.repo.Fail(fctx, claim, "不支持", "不支持的媒体任务类型: "+job.Kind)
 			}
 		}
 	}
@@ -136,7 +146,9 @@ func (w *Worker) runFFmpegVersion(ctx context.Context, claim Claim) error {
 	if _, err := w.repo.Check(ctx, claim); err != nil {
 		return err
 	}
-	_ = w.repo.Checkpoint(ctx, claim, json.RawMessage(`{}`), "正在探测 ffmpeg")
+	if err := w.repo.Checkpoint(ctx, claim, json.RawMessage(`{}`), "正在探测 ffmpeg"); err != nil {
+		return err
+	}
 
 	out, err := w.runner.Run(ctx, []string{w.ffmpeg, "-version"}, workDir, func() error {
 		_, err := w.repo.Check(ctx, claim)
@@ -150,7 +162,9 @@ func (w *Worker) runFFmpegVersion(ctx context.Context, claim Claim) error {
 		if strings.Contains(msg, "无法启动进程") {
 			msg = "无法启动 FFmpeg，请检查 FFMPEG_PATH: " + msg
 		}
-		return w.repo.Fail(ctx, claim, "ffmpeg 失败", trimOut(msg))
+		fctx, cancel := w.finishCtx(ctx)
+		defer cancel()
+		return w.repo.Fail(fctx, claim, "ffmpeg 失败", trimOut(msg))
 	}
 
 	checkpoint, err := json.Marshal(map[string]any{
@@ -160,7 +174,9 @@ func (w *Worker) runFFmpegVersion(ctx context.Context, claim Claim) error {
 	if err != nil {
 		return err
 	}
-	return w.repo.Succeed(ctx, claim, checkpoint, "ffmpeg 探测完成")
+	fctx, cancel := w.finishCtx(ctx)
+	defer cancel()
+	return w.repo.Succeed(fctx, claim, checkpoint, "ffmpeg 探测完成")
 }
 
 func firstLine(s string) string {

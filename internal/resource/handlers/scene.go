@@ -340,21 +340,29 @@ func (ScriptScenePatch) Apply(ctx context.Context, q *sqlcdb.Queries, cmd resour
 		return resource.Mutation{}, apperr.Conflict("场次版本已变化，请刷新后重试")
 	}
 
-	if _, err := q.BumpEpisodeSceneCount(ctx, sqlcdb.BumpEpisodeSceneCountParams{
+	epBumped, err := q.BumpEpisodeSceneCount(ctx, sqlcdb.BumpEpisodeSceneCountParams{
 		TotalScenes: ep.TotalScenes,
 		ID:          ep.ID,
 		Version:     ep.Version,
-	}); err != nil {
+	})
+	if err != nil {
+		return resource.Mutation{}, err
+	}
+	if err := oneRow(epBumped, "分集版本已变化，请刷新后重试"); err != nil {
 		return resource.Mutation{}, err
 	}
 	script, err := q.LockScriptByID(ctx, scene.ScriptID)
 	if err != nil {
 		return resource.Mutation{}, err
 	}
-	if _, err := q.BumpScriptVersionOnly(ctx, sqlcdb.BumpScriptVersionOnlyParams{
+	scriptBumped, err := q.BumpScriptVersionOnly(ctx, sqlcdb.BumpScriptVersionOnlyParams{
 		ID:      script.ID,
 		Version: script.Version,
-	}); err != nil {
+	})
+	if err != nil {
+		return resource.Mutation{}, err
+	}
+	if err := oneRow(scriptBumped, "剧本版本已变化，请刷新后重试"); err != nil {
 		return resource.Mutation{}, err
 	}
 
@@ -399,7 +407,7 @@ func (ScriptSceneDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd r
 	if err != nil {
 		if err == sql.ErrNoRows {
 			if previous != nil {
-				return nil, nil
+				return authorizePreviousProject(ctx, q, previous, actorUserID)
 			}
 			return nil, apperr.NotFound("场次不存在")
 		}
@@ -450,21 +458,29 @@ func (ScriptSceneDelete) Apply(ctx context.Context, q *sqlcdb.Queries, cmd resou
 	if err != nil {
 		return resource.Mutation{}, err
 	}
-	if _, err := q.BumpEpisodeSceneCount(ctx, sqlcdb.BumpEpisodeSceneCountParams{
+	epBumped, err := q.BumpEpisodeSceneCount(ctx, sqlcdb.BumpEpisodeSceneCountParams{
 		TotalScenes: sql.NullInt32{Int32: int32(count), Valid: true},
 		ID:          ep.ID,
 		Version:     ep.Version,
-	}); err != nil {
+	})
+	if err != nil {
+		return resource.Mutation{}, err
+	}
+	if err := oneRow(epBumped, "分集版本已变化，请刷新后重试"); err != nil {
 		return resource.Mutation{}, err
 	}
 	script, err := q.LockScriptByID(ctx, scene.ScriptID)
 	if err != nil {
 		return resource.Mutation{}, err
 	}
-	if _, err := q.BumpScriptVersionOnly(ctx, sqlcdb.BumpScriptVersionOnlyParams{
+	scriptBumped, err := q.BumpScriptVersionOnly(ctx, sqlcdb.BumpScriptVersionOnlyParams{
 		ID:      script.ID,
 		Version: script.Version,
-	}); err != nil {
+	})
+	if err != nil {
+		return resource.Mutation{}, err
+	}
+	if err := oneRow(scriptBumped, "剧本版本已变化，请刷新后重试"); err != nil {
 		return resource.Mutation{}, err
 	}
 

@@ -240,3 +240,13 @@ func boardProject(row sqlcdb.AfvStoryboard) (int64, error) {
 	}
 	return row.ProjectID.Int64, nil
 }
+
+// authorizePreviousProject verifies the actor still owns the project recorded in a replayed delete receipt.
+func authorizePreviousProject(ctx context.Context, q *sqlcdb.Queries, previous *resource.Receipt, actorUserID int64) (*int64, error) {
+	for _, c := range previous.Changes {
+		if c.ProjectID != nil && *c.ProjectID > 0 {
+			return requireOwnedProject(ctx, q, *c.ProjectID, actorUserID)
+		}
+	}
+	return nil, apperr.Forbidden("无权访问该项目")
+}

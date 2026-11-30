@@ -30,8 +30,8 @@ func (d Deps) RequireAuth(next http.Handler) http.Handler {
 func extractAccessToken(r *http.Request) string {
 	bearer := strings.TrimSpace(r.Header.Get("Authorization"))
 	if bearer != "" {
-		if strings.HasPrefix(bearer, "Bearer ") {
-			return strings.TrimSpace(strings.TrimPrefix(bearer, "Bearer "))
+		if len(bearer) >= 7 && strings.EqualFold(bearer[:7], "Bearer ") {
+			return strings.TrimSpace(bearer[7:])
 		}
 		return bearer
 	}

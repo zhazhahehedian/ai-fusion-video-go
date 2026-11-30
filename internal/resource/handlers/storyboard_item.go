@@ -193,13 +193,16 @@ type StoryboardItemDelete struct{}
 func (StoryboardItemDelete) ResourceType() resource.Type   { return resource.TypeShot }
 func (StoryboardItemDelete) Operation() resource.Operation { return resource.OpDelete }
 
-func (StoryboardItemDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd resource.Command, actorUserID int64, _ *resource.Receipt) (*int64, error) {
+func (StoryboardItemDelete) Authorize(ctx context.Context, q *sqlcdb.Queries, cmd resource.Command, actorUserID int64, previous *resource.Receipt) (*int64, error) {
 	del, err := asDelete(cmd)
 	if err != nil {
 		return nil, err
 	}
 	item, err := q.GetStoryboardItemByID(ctx, del.ID)
 	if err != nil {
+		if err == sql.ErrNoRows && previous != nil {
+			return authorizePreviousProject(ctx, q, previous, actorUserID)
+		}
 		return nil, missing(err, "镜头不存在")
 	}
 	if !item.StoryboardSceneID.Valid {
