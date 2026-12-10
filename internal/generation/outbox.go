@@ -163,7 +163,7 @@ func deliverOutbox(ctx context.Context, q *sqlcdb.Queries, row sqlcdb.NextPendin
 		}); err != nil {
 			return err
 		}
-	case "GENERATION_CHANGED":
+	case EventGenerationChanged:
 		// 本切片不写 event 流，仅确认投递。
 	default:
 		return fmt.Errorf("发件箱出现未登记的事件类型: %s", row.EventType)

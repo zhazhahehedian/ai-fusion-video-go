@@ -227,11 +227,11 @@ type AfvGenerationAttempt struct {
 	// 经明确决策创建的尝试序号
 	AttemptNo int32 `json:"attempt_no"`
 	// 可查询协议的预备请求检查点
-	RequestJson json.RawMessage `json:"request_json"`
+	RequestJson []byte `json:"request_json"`
 	// 不可变供应商受理回执
 	ProviderTaskID sql.NullString `json:"provider_task_id"`
 	// 同步供应商的不可变响应结果
-	ResultJson json.RawMessage `json:"result_json"`
+	ResultJson []byte `json:"result_json"`
 	// 未知受理的核实结论
 	Resolution sql.NullString `json:"resolution"`
 	// 核实依据与明确重试说明

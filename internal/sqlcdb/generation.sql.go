@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -96,6 +97,17 @@ func (q *Queries) ClaimRemoteGenerationJob(ctx context.Context, arg ClaimRemoteG
 	return result.RowsAffected()
 }
 
+const countActiveGenerationActor = `-- name: CountActiveGenerationActor :one
+SELECT COUNT(*) FROM sys_user WHERE id = ? AND status = 1 AND deleted = 0
+`
+
+func (q *Queries) CountActiveGenerationActor(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveGenerationActor, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countPermitHeldByActor = `-- name: CountPermitHeldByActor :one
 SELECT COUNT(*) FROM afv_remote_generation_job
 WHERE actor_user_id = ? AND permit_held = TRUE
@@ -103,6 +115,28 @@ WHERE actor_user_id = ? AND permit_held = TRUE
 
 func (q *Queries) CountPermitHeldByActor(ctx context.Context, actorUserID int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countPermitHeldByActor, actorUserID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPermitHeldByModel = `-- name: CountPermitHeldByModel :one
+SELECT COUNT(*) FROM afv_remote_generation_job WHERE model_id = ? AND permit_held = TRUE
+`
+
+func (q *Queries) CountPermitHeldByModel(ctx context.Context, modelID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPermitHeldByModel, modelID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPermitHeldByProject = `-- name: CountPermitHeldByProject :one
+SELECT COUNT(*) FROM afv_remote_generation_job WHERE project_id = ? AND permit_held = TRUE
+`
+
+func (q *Queries) CountPermitHeldByProject(ctx context.Context, projectID sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPermitHeldByProject, projectID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -122,11 +156,45 @@ func (q *Queries) DatabaseNow(ctx context.Context) (time.Time, error) {
 const deferJobForCapacity = `-- name: DeferJobForCapacity :exec
 UPDATE afv_remote_generation_job
 SET next_poll_at = TIMESTAMPADD(SECOND, 2, UTC_TIMESTAMP(6))
+WHERE id IN (/*SLICE:ids*/?)
+`
+
+func (q *Queries) DeferJobForCapacity(ctx context.Context, ids []string) error {
+	query := deferJobForCapacity
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
+const finishJobKeepingResult = `-- name: FinishJobKeepingResult :exec
+UPDATE afv_remote_generation_job
+SET state = ?, phase = 'FINISHED', permit_held = FALSE, lease_until = NULL,
+    error_code = ?, error_message = ?, revision = revision + 1, updated_at = UTC_TIMESTAMP(6)
 WHERE id = ?
 `
 
-func (q *Queries) DeferJobForCapacity(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, deferJobForCapacity, id)
+type FinishJobKeepingResultParams struct {
+	State        string         `json:"state"`
+	ErrorCode    sql.NullString `json:"error_code"`
+	ErrorMessage sql.NullString `json:"error_message"`
+	ID           string         `json:"id"`
+}
+
+func (q *Queries) FinishJobKeepingResult(ctx context.Context, arg FinishJobKeepingResultParams) error {
+	_, err := q.db.ExecContext(ctx, finishJobKeepingResult,
+		arg.State,
+		arg.ErrorCode,
+		arg.ErrorMessage,
+		arg.ID,
+	)
 	return err
 }
 
@@ -161,6 +229,19 @@ func (q *Queries) FinishRemoteGenerationJob(ctx context.Context, arg FinishRemot
 		arg.ID,
 	)
 	return err
+}
+
+const getClaimModelLimit = `-- name: GetClaimModelLimit :one
+SELECT max_concurrency FROM afv_ai_model
+WHERE id = ? AND model_type = 2 AND status = 1 AND deleted = 0 AND max_concurrency >= 1
+FOR SHARE
+`
+
+func (q *Queries) GetClaimModelLimit(ctx context.Context, id int64) (sql.NullInt32, error) {
+	row := q.db.QueryRowContext(ctx, getClaimModelLimit, id)
+	var max_concurrency sql.NullInt32
+	err := row.Scan(&max_concurrency)
+	return max_concurrency, err
 }
 
 const getGenerationSubmissionByID = `-- name: GetGenerationSubmissionByID :one
@@ -349,10 +430,10 @@ INSERT INTO afv_generation_attempt (
 `
 
 type InsertGenerationAttemptParams struct {
-	ID          string          `json:"id"`
-	JobID       string          `json:"job_id"`
-	AttemptNo   int32           `json:"attempt_no"`
-	RequestJson json.RawMessage `json:"request_json"`
+	ID          string `json:"id"`
+	JobID       string `json:"job_id"`
+	AttemptNo   int32  `json:"attempt_no"`
+	RequestJson []byte `json:"request_json"`
 }
 
 func (q *Queries) InsertGenerationAttempt(ctx context.Context, arg InsertGenerationAttemptParams) error {
@@ -702,18 +783,21 @@ func (q *Queries) ScheduleJobPoll(ctx context.Context, arg ScheduleJobPollParams
 }
 
 const selectClaimCandidates = `-- name: SelectClaimCandidates :many
-SELECT id, model_id, actor_user_id, project_id, phase, permit_held, cancel_requested
-FROM afv_remote_generation_job
-WHERE (
-    (state IN ('READY', 'WAITING') AND next_poll_at <= UTC_TIMESTAMP(6))
-    OR (state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6))
-  )
-  AND EXISTS (SELECT 1 FROM afv_generation_submission s
-              WHERE s.id = afv_remote_generation_job.submission_id AND s.kind = 'ECHO')
-ORDER BY next_poll_at, id
+SELECT j.id, j.model_id, j.actor_user_id, j.project_id, j.phase, j.permit_held, j.cancel_requested, s.kind
+FROM afv_remote_generation_job j
+JOIN afv_generation_submission s ON s.id = j.submission_id
+WHERE s.kind IN (/*SLICE:kinds*/?)
+  AND j.next_poll_at <= ?
+  AND (j.state IN ('READY', 'WAITING') OR (j.state = 'RUNNING' AND j.lease_until <= UTC_TIMESTAMP(6)))
+ORDER BY j.next_poll_at, j.id
 LIMIT 128
-FOR UPDATE SKIP LOCKED
+FOR UPDATE OF j SKIP LOCKED
 `
+
+type SelectClaimCandidatesParams struct {
+	Kinds  []string  `json:"kinds"`
+	Cutoff time.Time `json:"cutoff"`
+}
 
 type SelectClaimCandidatesRow struct {
 	ID              string        `json:"id"`
@@ -723,10 +807,22 @@ type SelectClaimCandidatesRow struct {
 	Phase           string        `json:"phase"`
 	PermitHeld      bool          `json:"permit_held"`
 	CancelRequested bool          `json:"cancel_requested"`
+	Kind            string        `json:"kind"`
 }
 
-func (q *Queries) SelectClaimCandidates(ctx context.Context) ([]SelectClaimCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, selectClaimCandidates)
+func (q *Queries) SelectClaimCandidates(ctx context.Context, arg SelectClaimCandidatesParams) ([]SelectClaimCandidatesRow, error) {
+	query := selectClaimCandidates
+	var queryParams []interface{}
+	if len(arg.Kinds) > 0 {
+		for _, v := range arg.Kinds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:kinds*/?", strings.Repeat(",?", len(arg.Kinds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:kinds*/?", "NULL", 1)
+	}
+	queryParams = append(queryParams, arg.Cutoff)
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -742,6 +838,7 @@ func (q *Queries) SelectClaimCandidates(ctx context.Context) ([]SelectClaimCandi
 			&i.Phase,
 			&i.PermitHeld,
 			&i.CancelRequested,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}

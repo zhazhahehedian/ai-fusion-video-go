@@ -17,6 +17,8 @@ const (
 	StateCancelled         = "CANCELLED"
 	StateUnknownSubmission = "UNKNOWN_SUBMISSION"
 	StateNeedsReview       = "NEEDS_REVIEW"
+	StatePartialFailed     = "PARTIAL_FAILED"
+	StateCancelRequested   = "CANCEL_REQUESTED"
 
 	PhaseNew        = "NEW"
 	PhasePreparing  = "PREPARING"
@@ -26,6 +28,8 @@ const (
 	PhaseFinished   = "FINISHED"
 
 	EventGenerationAccepted = "GENERATION_ACCEPTED"
+
+	EventGenerationChanged = "GENERATION_CHANGED"
 
 	MaxUserRemoteJobs = 8
 )
@@ -37,6 +41,7 @@ type Claim struct {
 }
 
 type Job struct {
+	Kind            string
 	ID              string
 	SubmissionID    string
 	ItemID          int64

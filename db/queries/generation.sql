@@ -85,22 +85,34 @@ FROM afv_remote_generation_job
 WHERE id = ?;
 
 -- name: SelectClaimCandidates :many
-SELECT id, model_id, actor_user_id, project_id, phase, permit_held, cancel_requested
-FROM afv_remote_generation_job
-WHERE (
-    (state IN ('READY', 'WAITING') AND next_poll_at <= UTC_TIMESTAMP(6))
-    OR (state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6))
-  )
-  AND EXISTS (SELECT 1 FROM afv_generation_submission s
-              WHERE s.id = afv_remote_generation_job.submission_id AND s.kind = 'ECHO')
-ORDER BY next_poll_at, id
+SELECT j.id, j.model_id, j.actor_user_id, j.project_id, j.phase, j.permit_held, j.cancel_requested, s.kind
+FROM afv_remote_generation_job j
+JOIN afv_generation_submission s ON s.id = j.submission_id
+WHERE s.kind IN (sqlc.slice('kinds'))
+  AND j.next_poll_at <= sqlc.arg(cutoff)
+  AND (j.state IN ('READY', 'WAITING') OR (j.state = 'RUNNING' AND j.lease_until <= UTC_TIMESTAMP(6)))
+ORDER BY j.next_poll_at, j.id
 LIMIT 128
-FOR UPDATE SKIP LOCKED;
+FOR UPDATE OF j SKIP LOCKED;
+
+-- name: GetClaimModelLimit :one
+SELECT max_concurrency FROM afv_ai_model
+WHERE id = ? AND model_type = 2 AND status = 1 AND deleted = 0 AND max_concurrency >= 1
+FOR SHARE;
+
+-- name: CountPermitHeldByModel :one
+SELECT COUNT(*) FROM afv_remote_generation_job WHERE model_id = ? AND permit_held = TRUE;
+
+-- name: CountPermitHeldByProject :one
+SELECT COUNT(*) FROM afv_remote_generation_job WHERE project_id = ? AND permit_held = TRUE;
+
+-- name: CountActiveGenerationActor :one
+SELECT COUNT(*) FROM sys_user WHERE id = ? AND status = 1 AND deleted = 0;
 
 -- name: DeferJobForCapacity :exec
 UPDATE afv_remote_generation_job
 SET next_poll_at = TIMESTAMPADD(SECOND, 2, UTC_TIMESTAMP(6))
-WHERE id = ?;
+WHERE id IN (sqlc.slice('ids'));
 
 -- name: ClaimRemoteGenerationJob :execrows
 UPDATE afv_remote_generation_job
@@ -182,6 +194,12 @@ SET state = ?,
     error_message = ?,
     revision = revision + 1,
     updated_at = UTC_TIMESTAMP(6)
+WHERE id = ?;
+
+-- name: FinishJobKeepingResult :exec
+UPDATE afv_remote_generation_job
+SET state = ?, phase = 'FINISHED', permit_held = FALSE, lease_until = NULL,
+    error_code = ?, error_message = ?, revision = revision + 1, updated_at = UTC_TIMESTAMP(6)
 WHERE id = ?;
 
 -- name: MarkJobsReadyBySubmission :exec

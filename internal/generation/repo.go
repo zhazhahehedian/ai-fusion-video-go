@@ -16,11 +16,12 @@ import (
 var ErrLeaseLost = apperr.Conflict("LEASE_LOST")
 
 type Repository struct {
-	db *sql.DB
+	db      *sql.DB
+	options ClaimOptions
 }
 
 func NewRepository(db *sql.DB) *Repository {
-	return &Repository{db: db}
+	return &Repository{db: db, options: DefaultClaimOptions()}
 }
 
 // Now 读取数据库 UTC 时钟，与 Java GenerationJobRepository.now 一致。
@@ -28,71 +29,32 @@ func (r *Repository) Now(ctx context.Context) (time.Time, error) {
 	return sqlcdb.New(r.db).DatabaseNow(ctx)
 }
 
-func (r *Repository) Claim(ctx context.Context, owner string) (*Job, error) {
-	var claimed *Job
-	err := withTx(ctx, r.db, func(tx *sql.Tx) error {
-		q := sqlcdb.New(tx)
-		if _, err := q.LockGenerationDispatch(ctx); err != nil {
-			return err
-		}
-		candidates, err := q.SelectClaimCandidates(ctx)
-		if err != nil {
-			return err
-		}
-		for _, c := range candidates {
-			needsPermit := !c.PermitHeld && !c.CancelRequested && c.Phase != PhaseIngesting
-			if needsPermit {
-				held, err := q.CountPermitHeldByActor(ctx, c.ActorUserID)
-				if err != nil {
-					return err
-				}
-				if held >= MaxUserRemoteJobs {
-					if err := q.DeferJobForCapacity(ctx, c.ID); err != nil {
-						return err
-					}
-					continue
-				}
-			}
-			permitHeld := c.PermitHeld || needsPermit
-			n, err := q.ClaimRemoteGenerationJob(ctx, sqlcdb.ClaimRemoteGenerationJobParams{
-				OwnerInstanceID: sql.NullString{String: owner, Valid: true},
-				PermitHeld:      permitHeld,
-				ID:              c.ID,
-			})
-			if err != nil {
-				return err
-			}
-			if n != 1 {
-				continue
-			}
-			row, err := q.GetRemoteGenerationJob(ctx, c.ID)
-			if err != nil {
-				return err
-			}
-			job := mapJob(row)
-			claimed = &job
-			return nil
-		}
-		return nil
-	})
-	return claimed, err
-}
-
 // ExecutionPermitted 对齐 Java GenerationExecutionIdentity.permitted 里本仓库能判断的部分。
 // 带 agentRunId 的任务需要仍在运行的 AgentRun。本仓库没有这张表，无法证明运行有效，因此停止。
-// 带 projectId 的任务必须仍是发起人拥有的个人项目。没有项目也没有智能体运行时允许继续。
+// 带 projectId 的任务必须仍是发起人拥有的个人项目。发起用户必须仍然启用。
 func (r *Repository) ExecutionPermitted(ctx context.Context, submissionID string) (bool, error) {
 	row, err := sqlcdb.New(r.db).GetGenerationSubmissionByID(ctx, submissionID)
 	if err != nil {
 		return false, err
 	}
+	return executionPermitted(ctx, sqlcdb.New(r.db), row)
+}
+
+func executionPermitted(ctx context.Context, q *sqlcdb.Queries, row sqlcdb.AfvGenerationSubmission) (bool, error) {
 	if agentRunID(row.ContextJson) != "" {
+		return false, nil
+	}
+	active, err := q.CountActiveGenerationActor(ctx, row.ActorUserID)
+	if err != nil {
+		return false, err
+	}
+	if active == 0 {
 		return false, nil
 	}
 	if !row.ProjectID.Valid {
 		return true, nil
 	}
-	_, err = sqlcdb.New(r.db).GetOwnedProjectByID(ctx, sqlcdb.GetOwnedProjectByIDParams{
+	_, err = q.GetOwnedProjectByID(ctx, sqlcdb.GetOwnedProjectByIDParams{
 		ID:      row.ProjectID.Int64,
 		OwnerID: row.ActorUserID,
 	})
@@ -202,6 +164,9 @@ func (r *Repository) BeginSubmission(ctx context.Context, claim Claim, attemptID
 		if err != nil {
 			return err
 		}
+		if job.Kind != KindEcho {
+			return errors.New("仅 Echo 作业使用模拟回执")
+		}
 		if err := q.AcknowledgeGenerationAttempt(ctx, sqlcdb.AcknowledgeGenerationAttemptParams{
 			ProviderTaskID: sql.NullString{String: providerTaskID, Valid: true},
 			ID:             attemptID,
@@ -229,6 +194,9 @@ func (r *Repository) Succeed(ctx context.Context, claim Claim, result json.RawMe
 		if err != nil {
 			return err
 		}
+		if job.Kind != KindEcho {
+			return errors.New("仅 Echo 作业使用单作业终结入口")
+		}
 		if err := q.FinishRemoteGenerationJob(ctx, sqlcdb.FinishRemoteGenerationJobParams{
 			State:        StateSucceeded,
 			ResultJson:   result,
@@ -253,13 +221,10 @@ func (r *Repository) Fail(ctx context.Context, claim Claim, state, code, message
 		if err != nil {
 			return err
 		}
-		if err := q.FinishRemoteGenerationJob(ctx, sqlcdb.FinishRemoteGenerationJobParams{
-			State:        state,
-			ResultJson:   nil,
-			ErrorCode:    sql.NullString{String: code, Valid: code != ""},
-			ErrorMessage: sql.NullString{String: message, Valid: message != ""},
-			ID:           job.ID,
-		}); err != nil {
+		if job.Kind != KindEcho {
+			return errors.New("仅 Echo 作业使用单作业终结入口")
+		}
+		if err := finishJobKeepingResult(ctx, q, job.ID, state, code, message); err != nil {
 			return err
 		}
 		_, err = q.UpdateGenerationSubmissionState(ctx, sqlcdb.UpdateGenerationSubmissionStateParams{
@@ -267,6 +232,13 @@ func (r *Repository) Fail(ctx context.Context, claim Claim, state, code, message
 			ID:    job.SubmissionID,
 		})
 		return err
+	})
+}
+
+func finishJobKeepingResult(ctx context.Context, q *sqlcdb.Queries, id, state, code, message string) error {
+	return q.FinishJobKeepingResult(ctx, sqlcdb.FinishJobKeepingResultParams{
+		ID: id, State: state, ErrorCode: sql.NullString{String: code, Valid: code != ""},
+		ErrorMessage: sql.NullString{String: message, Valid: message != ""},
 	})
 }
 
@@ -278,17 +250,47 @@ func (r *Repository) Get(ctx context.Context, id string) (Job, error) {
 		}
 		return Job{}, err
 	}
-	return mapJob(row), nil
-}
-
-func (r *Repository) leased(ctx context.Context, q *sqlcdb.Queries, claim Claim, allowCancel bool) (Job, error) {
-	current, err := q.GetRemoteGenerationJob(ctx, claim.ID)
+	sub, err := sqlcdb.New(r.db).GetGenerationSubmissionByID(ctx, row.SubmissionID)
 	if err != nil {
 		return Job{}, err
 	}
-	if _, err := q.LockGenerationSubmissionByID(ctx, current.SubmissionID); err != nil {
-		return Job{}, err
+	return mapJob(row, sub.Kind), nil
+}
+
+func (r *Repository) leased(ctx context.Context, q *sqlcdb.Queries, claim Claim, allowCancel bool) (Job, error) {
+	job, _, err := lockExecution(ctx, q, claim, allowCancel)
+	return job, err
+}
+
+// 用不可变外键定位父行，读取可变状态前依次锁项目、业务任务、受理与作业。
+func lockExecution(ctx context.Context, q *sqlcdb.Queries, claim Claim, allowCancel bool) (Job, sqlcdb.AfvGenerationSubmission, error) {
+	var sub sqlcdb.AfvGenerationSubmission
+	route, err := q.GetJobExecutionRoute(ctx, claim.ID)
+	if err != nil {
+		return Job{}, sub, err
 	}
+	if route.Kind == KindImage {
+		if route.ProjectID.Valid {
+			if _, err := q.LockExecutionProject(ctx, route.ProjectID.Int64); err != nil {
+				return Job{}, sub, err
+			}
+		}
+		if _, err := q.LockImageTaskByID(ctx, route.TaskID); err != nil {
+			return Job{}, sub, err
+		}
+	}
+	sub, err = q.LockExecutionSubmission(ctx, route.SubmissionID)
+	if err != nil {
+		return Job{}, sub, err
+	}
+	job, err := lockLeasedJob(ctx, q, claim, sub.Kind, allowCancel)
+	if err == nil && !allowCancel && sub.CancelRequested {
+		return Job{}, sub, ErrLeaseLost
+	}
+	return job, sub, err
+}
+
+func lockLeasedJob(ctx context.Context, q *sqlcdb.Queries, claim Claim, kind string, allowCancel bool) (Job, error) {
 	row, err := q.SelectLeasedJobForUpdate(ctx, sqlcdb.SelectLeasedJobForUpdateParams{
 		ID:              claim.ID,
 		OwnerInstanceID: sql.NullString{String: claim.Owner, Valid: true},
@@ -300,15 +302,16 @@ func (r *Repository) leased(ctx context.Context, q *sqlcdb.Queries, claim Claim,
 		}
 		return Job{}, err
 	}
-	job := mapJob(row)
+	job := mapJob(row, kind)
 	if !allowCancel && job.CancelRequested {
 		return Job{}, ErrLeaseLost
 	}
 	return job, nil
 }
 
-func mapJob(row sqlcdb.AfvRemoteGenerationJob) Job {
+func mapJob(row sqlcdb.AfvRemoteGenerationJob, kind string) Job {
 	job := Job{
+		Kind:            kind,
 		ID:              row.ID,
 		SubmissionID:    row.SubmissionID,
 		ItemID:          row.ItemID,

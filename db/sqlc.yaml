@@ -18,3 +18,12 @@ sql:
             go_type:
               type: "byte"
               slice: true
+          # attempt 的预备请求和同步回执在各自检查点之前允许 SQL NULL。
+          - column: "afv_generation_attempt.request_json"
+            go_type:
+              type: "byte"
+              slice: true
+          - column: "afv_generation_attempt.result_json"
+            go_type:
+              type: "byte"
+              slice: true

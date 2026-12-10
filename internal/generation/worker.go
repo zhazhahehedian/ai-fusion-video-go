@@ -128,7 +128,18 @@ func (w *Worker) finishCtx(ctx context.Context) (context.Context, context.Cancel
 }
 
 func (w *Worker) execute(ctx context.Context, initial Job) error {
-	job := initial
+	switch initial.Kind {
+	case KindEcho:
+		return w.executeEcho(ctx, initial)
+	case KindImage:
+		if !initial.PermitHeld && !initial.CancelRequested && initial.Phase != PhaseIngesting {
+			return w.repo.FailImageJob(ctx, initial.Claim(), StateFailed, "MODEL_UNAVAILABLE", "图片模型不可用或并发额度无效")
+		}
+	}
+	return fmt.Errorf("生成类别 %q 尚未注册执行器", initial.Kind)
+}
+
+func (w *Worker) executeEcho(ctx context.Context, job Job) error {
 	claim := job.Claim()
 
 	permitted, err := w.repo.ExecutionPermitted(ctx, job.SubmissionID)
