@@ -12,6 +12,7 @@ import (
 
 type Worker struct {
 	repo     *Repository
+	image    *ImageExecutor
 	logger   *slog.Logger
 	instance string
 	slots    chan struct{}
@@ -36,6 +37,15 @@ func NewWorker(repo *Repository, logger *slog.Logger) *Worker {
 		hbEvery:  20 * time.Second,
 		active:   make(map[Claim]struct{}),
 	}
+}
+
+func NewWorkerWithImage(repo *Repository, logger *slog.Logger, image *ImageExecutor) *Worker {
+	if image == nil {
+		panic("generation.NewWorkerWithImage: 图片执行器未注入")
+	}
+	worker := NewWorker(repo, logger)
+	worker.image = image
+	return worker
 }
 
 func (w *Worker) Run(ctx context.Context) error {
@@ -132,6 +142,9 @@ func (w *Worker) execute(ctx context.Context, initial Job) error {
 	case KindEcho:
 		return w.executeEcho(ctx, initial)
 	case KindImage:
+		if w.image != nil {
+			return w.image.execute(ctx, w.repo, initial)
+		}
 		if !initial.PermitHeld && !initial.CancelRequested && initial.Phase != PhaseIngesting {
 			return w.repo.FailImageJob(ctx, initial.Claim(), StateFailed, "MODEL_UNAVAILABLE", "图片模型不可用或并发额度无效")
 		}

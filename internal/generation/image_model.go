@@ -30,7 +30,7 @@ func loadImageModel(ctx context.Context, q *sqlcdb.Queries, id int64) (imageMode
 	if !row.ApiConfigID.Valid {
 		return imageModel{}, apperr.BadRequest("图片模型未绑定供应商配置")
 	}
-	api, err := q.GetImageSubmissionAPI(ctx, row.ApiConfigID.Int64)
+	api, err := q.GetImageProvider(ctx, row.ApiConfigID.Int64)
 	if errors.Is(err, sql.ErrNoRows) {
 		return imageModel{}, apperr.Coded(409, "GENERATION_PROVIDER_UNAVAILABLE", "供应商配置不存在或已停用")
 	}
@@ -73,7 +73,11 @@ func imageProtocol(model, provider string) string {
 }
 
 func singleImagePerRequest(config map[string]json.RawMessage) (bool, error) {
-	for _, key := range []string{"singleImagePerRequest", "disableBatchCount"} {
+	return imageConfigBool(config, "singleImagePerRequest", "disableBatchCount")
+}
+
+func imageConfigBool(config map[string]json.RawMessage, keys ...string) (bool, error) {
+	for _, key := range keys {
 		raw, ok := config[key]
 		if !ok || string(raw) == "null" {
 			continue
@@ -90,7 +94,7 @@ func singleImagePerRequest(config map[string]json.RawMessage) (bool, error) {
 		case "false", "0", "no":
 			return false, nil
 		default:
-			return false, apperr.BadRequest("模型的单图请求配置须为布尔值")
+			return false, apperr.BadRequest("图片模型开关配置须为布尔值")
 		}
 	}
 	return false, nil

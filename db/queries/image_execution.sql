@@ -60,3 +60,12 @@ WHERE j.id = ?;
 -- name: ListImageAggregateJobs :many
 SELECT item_id, input_json, state, permit_held, error_message FROM afv_remote_generation_job
 WHERE submission_id = ? ORDER BY item_index, id;
+
+-- name: GetImageProvider :one
+SELECT a.image_protocol, a.platform, a.api_url, a.auto_append_v1_path, a.api_key,
+       a.proxy_type, a.proxy_host, a.proxy_port, a.proxy_username, a.proxy_password,
+       SHA2(JSON_ARRAY(a.id, a.provider_id, a.platform, a.image_protocol, a.api_type,
+           a.api_url, a.auto_append_v1_path, a.proxy_type, a.proxy_host, a.proxy_port,
+           a.proxy_username, a.proxy_password, a.api_key, a.app_id, a.app_secret), 256) AS api_hash
+FROM afv_api_config a
+WHERE a.id = ? AND a.status = 1 AND a.deleted = 0;

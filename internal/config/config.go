@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // Config holds process-level settings.
 type Config struct {
-	HTTPAddr string
+	HTTPAddr                 string
+	GenerationMaxUserJobs    int64
+	GenerationMaxProjectJobs int64
 
 	DatabaseURL string
 
@@ -64,6 +67,14 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	cfg.GenerationMaxUserJobs, err = positiveLimit("GENERATION_MAX_USER_JOBS", 8)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.GenerationMaxProjectJobs, err = positiveLimit("GENERATION_MAX_PROJECT_JOBS", 64)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg.AppEnv = env
 	cfg.LogLevel = level
 	cfg.LogFormat = format
@@ -81,6 +92,18 @@ func mediaKey(env, name string) ([32]byte, error) {
 		return [32]byte{}, fmt.Errorf("%s 必须配置为 64 位十六进制密钥", name)
 	}
 	return [32]byte(key), nil
+}
+
+func positiveLimit(name string, defaultValue int64) (int64, error) {
+	raw, ok := os.LookupEnv(name)
+	if !ok {
+		return defaultValue, nil
+	}
+	value, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || value < 1 {
+		return 0, fmt.Errorf("%s 必须是正整数", name)
+	}
+	return value, nil
 }
 
 func getenv(key, fallback string) string {

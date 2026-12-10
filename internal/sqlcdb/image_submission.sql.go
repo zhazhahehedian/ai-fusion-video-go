@@ -36,27 +36,6 @@ func (q *Queries) CountImageSubmissionsForTask(ctx context.Context, taskID int64
 	return count, err
 }
 
-const getImageSubmissionAPI = `-- name: GetImageSubmissionAPI :one
-SELECT a.image_protocol,
-       SHA2(JSON_ARRAY(a.id, a.provider_id, a.platform, a.image_protocol, a.api_type,
-           a.api_url, a.auto_append_v1_path, a.proxy_type, a.proxy_host, a.proxy_port,
-           a.proxy_username, a.proxy_password, a.api_key, a.app_id, a.app_secret), 256) AS api_hash
-FROM afv_api_config a
-WHERE a.id = ? AND a.status = 1 AND a.deleted = 0
-`
-
-type GetImageSubmissionAPIRow struct {
-	ImageProtocol sql.NullString `json:"image_protocol"`
-	ApiHash       string         `json:"api_hash"`
-}
-
-func (q *Queries) GetImageSubmissionAPI(ctx context.Context, id int64) (GetImageSubmissionAPIRow, error) {
-	row := q.db.QueryRowContext(ctx, getImageSubmissionAPI, id)
-	var i GetImageSubmissionAPIRow
-	err := row.Scan(&i.ImageProtocol, &i.ApiHash)
-	return i, err
-}
-
 const getImageSubmissionModel = `-- name: GetImageSubmissionModel :one
 SELECT id, code, model_protocol, capability_preset_code, comfyui_workflow_id,
        config, max_concurrency, api_config_id

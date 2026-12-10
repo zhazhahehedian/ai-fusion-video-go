@@ -85,6 +85,49 @@ func (q *Queries) GetActiveGenerationAttempt(ctx context.Context, id string) (Af
 	return i, err
 }
 
+const getImageProvider = `-- name: GetImageProvider :one
+SELECT a.image_protocol, a.platform, a.api_url, a.auto_append_v1_path, a.api_key,
+       a.proxy_type, a.proxy_host, a.proxy_port, a.proxy_username, a.proxy_password,
+       SHA2(JSON_ARRAY(a.id, a.provider_id, a.platform, a.image_protocol, a.api_type,
+           a.api_url, a.auto_append_v1_path, a.proxy_type, a.proxy_host, a.proxy_port,
+           a.proxy_username, a.proxy_password, a.api_key, a.app_id, a.app_secret), 256) AS api_hash
+FROM afv_api_config a
+WHERE a.id = ? AND a.status = 1 AND a.deleted = 0
+`
+
+type GetImageProviderRow struct {
+	ImageProtocol    sql.NullString `json:"image_protocol"`
+	Platform         sql.NullString `json:"platform"`
+	ApiUrl           sql.NullString `json:"api_url"`
+	AutoAppendV1Path int8           `json:"auto_append_v1_path"`
+	ApiKey           sql.NullString `json:"api_key"`
+	ProxyType        sql.NullString `json:"proxy_type"`
+	ProxyHost        sql.NullString `json:"proxy_host"`
+	ProxyPort        sql.NullInt32  `json:"proxy_port"`
+	ProxyUsername    sql.NullString `json:"proxy_username"`
+	ProxyPassword    sql.NullString `json:"proxy_password"`
+	ApiHash          string         `json:"api_hash"`
+}
+
+func (q *Queries) GetImageProvider(ctx context.Context, id int64) (GetImageProviderRow, error) {
+	row := q.db.QueryRowContext(ctx, getImageProvider, id)
+	var i GetImageProviderRow
+	err := row.Scan(
+		&i.ImageProtocol,
+		&i.Platform,
+		&i.ApiUrl,
+		&i.AutoAppendV1Path,
+		&i.ApiKey,
+		&i.ProxyType,
+		&i.ProxyHost,
+		&i.ProxyPort,
+		&i.ProxyUsername,
+		&i.ProxyPassword,
+		&i.ApiHash,
+	)
+	return i, err
+}
+
 const getJobExecutionRoute = `-- name: GetJobExecutionRoute :one
 SELECT s.id AS submission_id, s.kind, s.project_id, s.task_id
 FROM afv_generation_submission s JOIN afv_remote_generation_job j ON j.submission_id = s.id

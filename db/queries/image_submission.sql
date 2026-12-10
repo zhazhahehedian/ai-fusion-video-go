@@ -7,14 +7,6 @@ SELECT id, code, model_protocol, capability_preset_code, comfyui_workflow_id,
 FROM afv_ai_model
 WHERE id = ? AND model_type = 2 AND status = 1 AND deleted = 0;
 
--- name: GetImageSubmissionAPI :one
-SELECT a.image_protocol,
-       SHA2(JSON_ARRAY(a.id, a.provider_id, a.platform, a.image_protocol, a.api_type,
-           a.api_url, a.auto_append_v1_path, a.proxy_type, a.proxy_host, a.proxy_port,
-           a.proxy_username, a.proxy_password, a.api_key, a.app_id, a.app_secret), 256) AS api_hash
-FROM afv_api_config a
-WHERE a.id = ? AND a.status = 1 AND a.deleted = 0;
-
 -- name: InsertQueuedImageItem :execlastid
 INSERT INTO afv_image_item (task_id, status, create_time, update_time)
 VALUES (?, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP());

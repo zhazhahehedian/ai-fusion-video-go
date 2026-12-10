@@ -98,9 +98,17 @@ func run(logOut io.Writer) int {
 	scriptQuery := resource.NewScriptQuery(db)
 	contentQuery := resource.NewContentQuery(db)
 	generationSvc := generation.NewService(db)
-	jobRepo := generation.NewRepository(db)
+	jobRepo, err := generation.NewRepositoryWithClaimOptions(db, generation.ClaimOptions{
+		AllowedKinds: []string{generation.KindEcho, generation.KindImage},
+		MaxUserJobs:  cfg.GenerationMaxUserJobs, MaxProjectJobs: cfg.GenerationMaxProjectJobs,
+	})
+	if err != nil {
+		logger.Error("配置生成作业领取失败", "err", err)
+		return 1
+	}
+	managedMedia := media.NewManagedService(db, cfg.LocalStorageBasePath, cfg.MediaMasterKey, cfg.MediaTicketSecret)
 	outbox := generation.NewOutbox(db, logger)
-	worker := generation.NewWorker(jobRepo, logger)
+	worker := generation.NewWorkerWithImage(jobRepo, logger, generation.NewImageExecutor(db, managedMedia))
 	mediaSvc := media.NewService(db)
 	mediaRepo := media.NewRepository(db)
 	mediaWorker := media.NewWorker(mediaRepo, cfg.FFmpegPath, logger)
@@ -116,7 +124,7 @@ func run(logOut io.Writer) int {
 		Content:      contentQuery,
 		Generation:   generationSvc,
 		Media:        mediaSvc,
-		ManagedMedia: media.NewManagedService(db, cfg.LocalStorageBasePath, cfg.MediaMasterKey, cfg.MediaTicketSecret),
+		ManagedMedia: managedMedia,
 	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
