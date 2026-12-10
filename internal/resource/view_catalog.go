@@ -166,7 +166,7 @@ func ImageTaskVO(row sqlcdb.AfvImageTask, version int32) map[string]any {
 		"projectId":         nullInt64(row.ProjectID),
 		"prompt":            nullString(row.Prompt),
 		"promptTemplateId":  nullInt64(row.PromptTemplateID),
-		"refImageUrls":      rawJSON(row.RefImageUrls),
+		"refImageUrls":      refImageURLsText(row.RefImageUrls),
 		"ratio":             nullString(row.Ratio),
 		"resolution":        nullString(row.Resolution),
 		"aspectRatio":       nullString(row.AspectRatio),
@@ -186,6 +186,13 @@ func ImageTaskVO(row sqlcdb.AfvImageTask, version int32) map[string]any {
 		"updateTime":        formatTime(row.UpdateTime),
 		"version":           version,
 	}
+}
+
+func refImageURLsText(raw []byte) any {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	return string(raw)
 }
 
 func ImageItemVO(row sqlcdb.AfvImageItem) map[string]any {

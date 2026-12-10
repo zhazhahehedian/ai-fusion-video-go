@@ -137,6 +137,12 @@ func TestMySQLConcurrentEnqueueReplay(t *testing.T) {
 	assertCount(t, db, "afv_remote_generation_job", 1)
 	assertCount(t, db, "afv_async_outbox", 1)
 
+	// 客户端从入队起就能轮询，尚未产生结果的作业应可读取。
+	view, err := svc.GetSubmission(ctx, 42, id)
+	if err != nil || len(view.Jobs) != 1 || len(view.Jobs[0].ResultJSON) != 0 {
+		t.Fatalf("读取排队作业: jobs=%v err=%v", view.Jobs, err)
+	}
+
 	var utcDelta, localDelta, deadlineSeconds int
 	if err := db.QueryRow(`
 		SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(6), s.created_at),

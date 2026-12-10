@@ -132,6 +132,13 @@ func (ImageTaskPatch) Apply(ctx context.Context, q *sqlcdb.Queries, cmd resource
 	if err != nil {
 		return resource.Mutation{}, missing(err, "生图任务不存在")
 	}
+	admitted, err := q.CountImageSubmissionsForTask(ctx, row.ID)
+	if err != nil {
+		return resource.Mutation{}, err
+	}
+	if admitted != 0 {
+		return resource.Mutation{}, apperr.Conflict("已受理的生图任务不能通过普通修改接口更新")
+	}
 	version, err := taskVersion(ctx, q, resource.TypeImageTask, row.ID)
 	if err != nil {
 		return resource.Mutation{}, err

@@ -33,7 +33,7 @@ sequenceDiagram
 
 ### 候选集合与 Outbox 边界
 
-- 远端生成仅领取 `READY` / `WAITING`（到达 `next_poll_at`）及租约过期的 `RUNNING`，不把待人工核实的 `NEEDS_REVIEW` 或终态 `UNKNOWN_SUBMISSION` 重新拉回 `RUNNING`。
+- 当前远端生成 worker 只领取 ECHO 作业。候选状态是已到 `next_poll_at` 的 `READY` / `WAITING`，以及租约过期的 `RUNNING`。图片作业进入 `READY` 后等待图片执行器。[图片作业与业务任务状态](07-image-submission.md)
 - 媒体队列仅领取 `WAITING`（到达 `next_run_at`）及租约过期的 `RUNNING`，保证新入队的 `QUEUED` 任务严格经过 `MEDIA_JOB_ACCEPTED` 发件箱投递。
 
 ### 优雅停机收尾
@@ -58,6 +58,6 @@ sequenceDiagram
 
 ## 额度
 
-同一用户同时持有的远程作业许可仍是常量 `MaxUserRemoteJobs = 8`。Java 按 `ai_model` 的容量判断。模型表和真实供应商都不在这次范围内，所以没有做「读不到就按 8」的开关。echo 受理的模型快照也没有容量字段。
+同一用户同时持有的远程作业许可仍是常量 `MaxUserRemoteJobs = 8`。图片受理已经从模型表读取 `max_concurrency` 并冻结到快照；当前 Echo worker 的额度判断仍使用上述常量。
 
 `INGESTING` 不占新的许可，这和 Java `needsPermit` 一致。

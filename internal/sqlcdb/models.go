@@ -10,6 +10,116 @@ import (
 	"time"
 )
 
+// AI模型表
+type AfvAiModel struct {
+	// 主键ID
+	ID int64 `json:"id"`
+	// 模型显示名称
+	Name string `json:"name"`
+	// 模型代码标识（如 deepseek-chat、qwen-vl-max）
+	Code string `json:"code"`
+	// 模型协议标识
+	ModelProtocol sql.NullString `json:"model_protocol"`
+	// 模型能力预设代码；NULL 表示自定义能力配置
+	CapabilityPresetCode sql.NullString `json:"capability_preset_code"`
+	// 模型类型：1-文本对话 2-图片生成 3-视频生成
+	ModelType int32 `json:"model_type"`
+	// 模型图标URL
+	Icon sql.NullString `json:"icon"`
+	// 模型描述说明
+	Description sql.NullString `json:"description"`
+	// 排列顺序
+	Sort sql.NullInt32 `json:"sort"`
+	// 状态：0-禁用 1-启用
+	Status int32 `json:"status"`
+	// 模型特定配置JSON（temperature、top_p等）
+	Config sql.NullString `json:"config"`
+	// 是否为默认模型
+	DefaultModel sql.NullInt16 `json:"default_model"`
+	// 最大并发请求数
+	MaxConcurrency sql.NullInt32 `json:"max_concurrency"`
+	// 关联API配置ID
+	ApiConfigID sql.NullInt64 `json:"api_config_id"`
+	// 是否支持视觉理解（传图片）
+	SupportVision sql.NullInt16 `json:"support_vision"`
+	// 支持的多模态输入类型：image/video/audio/file
+	MultimodalInputTypes json.RawMessage `json:"multimodal_input_types"`
+	// 各输入类型支持的传输方式：url/base64
+	MultimodalInputTransports json.RawMessage `json:"multimodal_input_transports"`
+	// 是否支持深度思考（reasoning）
+	SupportReasoning sql.NullInt16 `json:"support_reasoning"`
+	// 思考等级列表，按能力从高到低排序
+	ReasoningEffortLevels json.RawMessage `json:"reasoning_effort_levels"`
+	// 上下文窗口大小（token数）
+	ContextWindow sql.NullInt32 `json:"context_window"`
+	// 逻辑删除标志
+	Deleted int8 `json:"deleted"`
+	// 逻辑删除隔离标识，0-未删除，删除后为记录ID
+	DeletedID int64 `json:"deleted_id"`
+	// 创建时间
+	CreateTime time.Time `json:"create_time"`
+	// 更新时间
+	UpdateTime time.Time `json:"update_time"`
+	// 关联的 ComfyUI 工作流标识
+	ComfyuiWorkflowID sql.NullInt64 `json:"comfyui_workflow_id"`
+}
+
+// API配置表
+type AfvApiConfig struct {
+	// 主键ID
+	ID int64 `json:"id"`
+	// 配置名称
+	Name string `json:"name"`
+	// 平台标识：deepseek/dashscope/openai_compatible/ollama/anthropic/vertex_ai
+	Platform sql.NullString `json:"platform"`
+	// 文本模型默认请求协议
+	TextProtocol sql.NullString `json:"text_protocol"`
+	// 图片模型默认请求协议
+	ImageProtocol sql.NullString `json:"image_protocol"`
+	// 视频模型默认请求协议
+	VideoProtocol sql.NullString `json:"video_protocol"`
+	// API类型：1-文本对话 2-图片生成 3-视频生成
+	ApiType sql.NullInt32 `json:"api_type"`
+	// API接口地址
+	ApiUrl sql.NullString `json:"api_url"`
+	// OpenAI兼容请求是否自动补充/v1路径
+	AutoAppendV1Path int8 `json:"auto_append_v1_path"`
+	// 出站代理类型：none/http/socks5
+	ProxyType sql.NullString `json:"proxy_type"`
+	// 出站代理主机
+	ProxyHost sql.NullString `json:"proxy_host"`
+	// 出站代理端口
+	ProxyPort sql.NullInt32 `json:"proxy_port"`
+	// 出站代理认证用户名
+	ProxyUsername sql.NullString `json:"proxy_username"`
+	// 出站代理认证密码
+	ProxyPassword sql.NullString `json:"proxy_password"`
+	// API密钥
+	ApiKey sql.NullString `json:"api_key"`
+	// 应用ID（部分平台需要）
+	AppID sql.NullString `json:"app_id"`
+	// 应用密钥/服务账号 JSON Key（部分平台需要，如 Vertex AI Service Account）
+	AppSecret sql.NullString `json:"app_secret"`
+	// 关联模型ID
+	ModelID sql.NullInt64 `json:"model_id"`
+	// 状态：0-禁用 1-启用
+	Status int32 `json:"status"`
+	// 备注说明
+	Remark sql.NullString `json:"remark"`
+	// 逻辑删除标志
+	Deleted int8 `json:"deleted"`
+	// 创建时间
+	CreateTime time.Time `json:"create_time"`
+	// 更新时间
+	UpdateTime time.Time `json:"update_time"`
+	// 内置提供商标识，空值表示自定义接入
+	ProviderID sql.NullString `json:"provider_id"`
+	// 快速配置请求的用户隔离幂等标识
+	ProviderSetupKey sql.NullString `json:"provider_setup_key"`
+	// 首次快速配置请求摘要
+	ProviderSetupHash sql.NullString `json:"provider_setup_hash"`
+}
+
 // 资产表
 type AfvAsset struct {
 	// 主键ID
@@ -387,7 +497,7 @@ type AfvRemoteGenerationJob struct {
 	// 固定生成参数与稳定媒体引用
 	InputJson json.RawMessage `json:"input_json"`
 	// 供应商结果接收检查点
-	ResultJson json.RawMessage `json:"result_json"`
+	ResultJson []byte `json:"result_json"`
 	// 是否请求远端取消
 	CancelRequested bool `json:"cancel_requested"`
 	// 是否已发送远端取消请求
@@ -596,6 +706,46 @@ type AfvScriptSceneItem struct {
 	Status sql.NullInt32 `json:"status"`
 	// 乐观锁版本号
 	Version sql.NullInt32 `json:"version"`
+	// 逻辑删除标志
+	Deleted int8 `json:"deleted"`
+	// 创建时间
+	CreateTime time.Time `json:"create_time"`
+	// 更新时间
+	UpdateTime time.Time `json:"update_time"`
+}
+
+// 存储配置表
+type AfvStorageConfig struct {
+	// 主键ID
+	ID int64 `json:"id"`
+	// 配置名称
+	Name string `json:"name"`
+	// 存储类型：local / aliyun_oss / tencent_cos / s3
+	Type string `json:"type"`
+	// S3兼容厂商：generic_s3/aliyun_oss/tencent_cos/qiniu_kodo/ctyun_zos/minio
+	Provider sql.NullString `json:"provider"`
+	// OSS 端点地址
+	Endpoint sql.NullString `json:"endpoint"`
+	// OSS 存储桶名称
+	BucketName sql.NullString `json:"bucket_name"`
+	// OSS Access Key
+	AccessKey sql.NullString `json:"access_key"`
+	// OSS Secret Key
+	SecretKey sql.NullString `json:"secret_key"`
+	// 区域
+	Region sql.NullString `json:"region"`
+	// 存储根路径（本地为磁盘路径，OSS 为 key 前缀）
+	BasePath sql.NullString `json:"base_path"`
+	// 自定义域名（CDN 域名等）
+	CustomDomain sql.NullString `json:"custom_domain"`
+	// 厂商扩展配置JSON
+	Options json.RawMessage `json:"options"`
+	// 是否为默认存储配置
+	IsDefault int8 `json:"is_default"`
+	// 状态：0-禁用 1-启用
+	Status int32 `json:"status"`
+	// 备注
+	Remark sql.NullString `json:"remark"`
 	// 逻辑删除标志
 	Deleted int8 `json:"deleted"`
 	// 创建时间

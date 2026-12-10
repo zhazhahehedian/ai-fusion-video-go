@@ -42,6 +42,12 @@ FROM afv_image_task
 WHERE id = ? AND deleted = 0
 FOR UPDATE;
 
+-- name: GetImageTaskProjectID :one
+SELECT project_id FROM afv_image_task WHERE id = ? AND deleted = 0;
+
+-- name: GetVideoTaskProjectID :one
+SELECT project_id FROM afv_video_task WHERE id = ? AND deleted = 0;
+
 -- name: PageImageTasksByUser :many
 SELECT
   id, task_id, user_id, project_id, prompt, prompt_template_id,
@@ -50,13 +56,21 @@ SELECT
   error_msg, model_id, workflow_version_id, category, owner_type, owner_id, deleted,
   create_time, update_time
 FROM afv_image_task
-WHERE user_id = ? AND deleted = 0
+WHERE deleted = 0 AND (
+  (project_id IS NULL AND user_id = sqlc.arg(actor_user_id))
+  OR project_id IN (SELECT p.id FROM afv_project p
+                    WHERE p.deleted = 0 AND p.owner_type = 1 AND p.owner_id = sqlc.arg(actor_user_id))
+)
 ORDER BY id DESC
 LIMIT ? OFFSET ?;
 
 -- name: CountImageTasksByUser :one
 SELECT COUNT(*) FROM afv_image_task
-WHERE user_id = ? AND deleted = 0;
+WHERE deleted = 0 AND (
+  (project_id IS NULL AND user_id = sqlc.arg(actor_user_id))
+  OR project_id IN (SELECT p.id FROM afv_project p
+                    WHERE p.deleted = 0 AND p.owner_type = 1 AND p.owner_id = sqlc.arg(actor_user_id))
+);
 
 -- name: UpdateImageTask :execrows
 UPDATE afv_image_task
@@ -160,13 +174,21 @@ SELECT
   count, success_count, status, error_msg, model_id, workflow_version_id, category,
   owner_type, owner_id, deleted, create_time, update_time
 FROM afv_video_task
-WHERE user_id = ? AND deleted = 0
+WHERE deleted = 0 AND (
+  (project_id IS NULL AND user_id = sqlc.arg(actor_user_id))
+  OR project_id IN (SELECT p.id FROM afv_project p
+                    WHERE p.deleted = 0 AND p.owner_type = 1 AND p.owner_id = sqlc.arg(actor_user_id))
+)
 ORDER BY id DESC
 LIMIT ? OFFSET ?;
 
 -- name: CountVideoTasksByUser :one
 SELECT COUNT(*) FROM afv_video_task
-WHERE user_id = ? AND deleted = 0;
+WHERE deleted = 0 AND (
+  (project_id IS NULL AND user_id = sqlc.arg(actor_user_id))
+  OR project_id IN (SELECT p.id FROM afv_project p
+                    WHERE p.deleted = 0 AND p.owner_type = 1 AND p.owner_id = sqlc.arg(actor_user_id))
+);
 
 -- name: UpdateVideoTask :execrows
 UPDATE afv_video_task

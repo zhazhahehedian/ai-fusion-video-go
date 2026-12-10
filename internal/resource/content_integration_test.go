@@ -63,6 +63,15 @@ func TestContentCommandPipeline(t *testing.T) {
 	}
 	projectID := resultID(t, project.Result)
 
+	var earliestBoardTime string
+	var offsetMinutes int
+	if err := db.QueryRow(`SELECT CAST(CURRENT_TIMESTAMP AS CHAR),
+		TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), CURRENT_TIMESTAMP)`).Scan(&earliestBoardTime, &offsetMinutes); err != nil {
+		t.Fatal(err)
+	}
+	if offsetMinutes != 480 {
+		t.Fatalf("内容时钟测试要求会话时区为 +08:00，实际偏移 %d 分钟", offsetMinutes)
+	}
 	board, err := svc.Execute(ctx, resource.CreateCommand{
 		ReqID:     "board-1",
 		ResType:   resource.TypeStoryboard,
@@ -233,14 +242,12 @@ func TestContentCommandPipeline(t *testing.T) {
 	if skew < 0 || skew > 5 {
 		t.Fatalf("image task create_time must follow UTC_TIMESTAMP, skew %d seconds", skew)
 	}
-	var boardSkew int
-	if err := db.QueryRow(`SELECT TIMESTAMPDIFF(HOUR, create_time, UTC_TIMESTAMP()) FROM afv_storyboard WHERE id = ?`, boardID).Scan(&boardSkew); err != nil {
+	var usesSessionTime bool
+	if err := db.QueryRow(`SELECT create_time BETWEEN ? AND CURRENT_TIMESTAMP
+		FROM afv_storyboard WHERE id = ?`, earliestBoardTime, boardID).Scan(&usesSessionTime); err != nil {
 		t.Fatal(err)
 	}
-	if boardSkew != -8 && boardSkew != 8 && boardSkew != 0 {
-		t.Fatalf("unexpected storyboard clock skew %d", boardSkew)
-	}
-	if boardSkew == 0 {
+	if !usesSessionTime {
 		t.Fatal("storyboard content clock should follow the session timezone, not UTC")
 	}
 	got, err := reads.ImageTask(ctx, actor, publicID)

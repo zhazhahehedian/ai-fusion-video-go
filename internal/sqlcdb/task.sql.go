@@ -13,11 +13,19 @@ import (
 
 const countImageTasksByUser = `-- name: CountImageTasksByUser :one
 SELECT COUNT(*) FROM afv_image_task
-WHERE user_id = ? AND deleted = 0
+WHERE deleted = 0 AND (
+  (project_id IS NULL AND user_id = ?)
+  OR project_id IN (SELECT p.id FROM afv_project p
+                    WHERE p.deleted = 0 AND p.owner_type = 1 AND p.owner_id = ?)
+)
 `
 
-func (q *Queries) CountImageTasksByUser(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countImageTasksByUser, userID)
+type CountImageTasksByUserParams struct {
+	ActorUserID int64 `json:"actor_user_id"`
+}
+
+func (q *Queries) CountImageTasksByUser(ctx context.Context, arg CountImageTasksByUserParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countImageTasksByUser, arg.ActorUserID, arg.ActorUserID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -25,11 +33,19 @@ func (q *Queries) CountImageTasksByUser(ctx context.Context, userID int64) (int6
 
 const countVideoTasksByUser = `-- name: CountVideoTasksByUser :one
 SELECT COUNT(*) FROM afv_video_task
-WHERE user_id = ? AND deleted = 0
+WHERE deleted = 0 AND (
+  (project_id IS NULL AND user_id = ?)
+  OR project_id IN (SELECT p.id FROM afv_project p
+                    WHERE p.deleted = 0 AND p.owner_type = 1 AND p.owner_id = ?)
+)
 `
 
-func (q *Queries) CountVideoTasksByUser(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countVideoTasksByUser, userID)
+type CountVideoTasksByUserParams struct {
+	ActorUserID int64 `json:"actor_user_id"`
+}
+
+func (q *Queries) CountVideoTasksByUser(ctx context.Context, arg CountVideoTasksByUserParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countVideoTasksByUser, arg.ActorUserID, arg.ActorUserID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -261,6 +277,17 @@ func (q *Queries) GetImageTaskByPublicID(ctx context.Context, taskID string) (Af
 	return i, err
 }
 
+const getImageTaskProjectID = `-- name: GetImageTaskProjectID :one
+SELECT project_id FROM afv_image_task WHERE id = ? AND deleted = 0
+`
+
+func (q *Queries) GetImageTaskProjectID(ctx context.Context, id int64) (sql.NullInt64, error) {
+	row := q.db.QueryRowContext(ctx, getImageTaskProjectID, id)
+	var project_id sql.NullInt64
+	err := row.Scan(&project_id)
+	return project_id, err
+}
+
 const getVideoTaskByID = `-- name: GetVideoTaskByID :one
 SELECT
   id, task_id, user_id, project_id, prompt, prompt_template_id, generate_mode,
@@ -365,6 +392,17 @@ func (q *Queries) GetVideoTaskByPublicID(ctx context.Context, taskID string) (Af
 		&i.UpdateTime,
 	)
 	return i, err
+}
+
+const getVideoTaskProjectID = `-- name: GetVideoTaskProjectID :one
+SELECT project_id FROM afv_video_task WHERE id = ? AND deleted = 0
+`
+
+func (q *Queries) GetVideoTaskProjectID(ctx context.Context, id int64) (sql.NullInt64, error) {
+	row := q.db.QueryRowContext(ctx, getVideoTaskProjectID, id)
+	var project_id sql.NullInt64
+	err := row.Scan(&project_id)
+	return project_id, err
 }
 
 const listImageItemsByTask = `-- name: ListImageItemsByTask :many
@@ -560,19 +598,28 @@ SELECT
   error_msg, model_id, workflow_version_id, category, owner_type, owner_id, deleted,
   create_time, update_time
 FROM afv_image_task
-WHERE user_id = ? AND deleted = 0
+WHERE deleted = 0 AND (
+  (project_id IS NULL AND user_id = ?)
+  OR project_id IN (SELECT p.id FROM afv_project p
+                    WHERE p.deleted = 0 AND p.owner_type = 1 AND p.owner_id = ?)
+)
 ORDER BY id DESC
 LIMIT ? OFFSET ?
 `
 
 type PageImageTasksByUserParams struct {
-	UserID int64 `json:"user_id"`
-	Limit  int32 `json:"limit"`
-	Offset int32 `json:"offset"`
+	ActorUserID int64 `json:"actor_user_id"`
+	Limit       int32 `json:"limit"`
+	Offset      int32 `json:"offset"`
 }
 
 func (q *Queries) PageImageTasksByUser(ctx context.Context, arg PageImageTasksByUserParams) ([]AfvImageTask, error) {
-	rows, err := q.db.QueryContext(ctx, pageImageTasksByUser, arg.UserID, arg.Limit, arg.Offset)
+	rows, err := q.db.QueryContext(ctx, pageImageTasksByUser,
+		arg.ActorUserID,
+		arg.ActorUserID,
+		arg.Limit,
+		arg.Offset,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -630,19 +677,28 @@ SELECT
   count, success_count, status, error_msg, model_id, workflow_version_id, category,
   owner_type, owner_id, deleted, create_time, update_time
 FROM afv_video_task
-WHERE user_id = ? AND deleted = 0
+WHERE deleted = 0 AND (
+  (project_id IS NULL AND user_id = ?)
+  OR project_id IN (SELECT p.id FROM afv_project p
+                    WHERE p.deleted = 0 AND p.owner_type = 1 AND p.owner_id = ?)
+)
 ORDER BY id DESC
 LIMIT ? OFFSET ?
 `
 
 type PageVideoTasksByUserParams struct {
-	UserID int64 `json:"user_id"`
-	Limit  int32 `json:"limit"`
-	Offset int32 `json:"offset"`
+	ActorUserID int64 `json:"actor_user_id"`
+	Limit       int32 `json:"limit"`
+	Offset      int32 `json:"offset"`
 }
 
 func (q *Queries) PageVideoTasksByUser(ctx context.Context, arg PageVideoTasksByUserParams) ([]AfvVideoTask, error) {
-	rows, err := q.db.QueryContext(ctx, pageVideoTasksByUser, arg.UserID, arg.Limit, arg.Offset)
+	rows, err := q.db.QueryContext(ctx, pageVideoTasksByUser,
+		arg.ActorUserID,
+		arg.ActorUserID,
+		arg.Limit,
+		arg.Offset,
+	)
 	if err != nil {
 		return nil, err
 	}

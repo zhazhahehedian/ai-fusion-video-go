@@ -5,7 +5,7 @@
 - [x] 迁移 `00004` + sqlc + enqueue/outbox/claim/worker/HTTP
 - [x] 单测（hash）+ `go test` / `go build`
 - [x] 讲解笔记（生成队列）
-- [ ] Docker 冒烟（暂缓）
+- [x] 2026-12-07，Docker MySQL 8.4.9 与 Redis 8.6.0 上验证 HTTP 入队、幂等重放及终态查询。
 
 ## B. 媒体 / ffmpeg
 

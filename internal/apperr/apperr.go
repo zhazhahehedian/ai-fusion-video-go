@@ -8,6 +8,11 @@ type Error struct {
 	Code       int
 	Msg        string
 	HTTPStatus int
+	ErrorCode  string
+}
+
+func Coded(status int, errorCode, msg string) *Error {
+	return &Error{Code: status, HTTPStatus: status, ErrorCode: errorCode, Msg: msg}
 }
 
 func (e *Error) Error() string {

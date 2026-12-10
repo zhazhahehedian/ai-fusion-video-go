@@ -145,11 +145,11 @@ WHERE id = ?
 `
 
 type FinishRemoteGenerationJobParams struct {
-	State        string          `json:"state"`
-	ResultJson   json.RawMessage `json:"result_json"`
-	ErrorCode    sql.NullString  `json:"error_code"`
-	ErrorMessage sql.NullString  `json:"error_message"`
-	ID           string          `json:"id"`
+	State        string         `json:"state"`
+	ResultJson   []byte         `json:"result_json"`
+	ErrorCode    sql.NullString `json:"error_code"`
+	ErrorMessage sql.NullString `json:"error_message"`
+	ID           string         `json:"id"`
 }
 
 func (q *Queries) FinishRemoteGenerationJob(ctx context.Context, arg FinishRemoteGenerationJobParams) error {
@@ -708,6 +708,8 @@ WHERE (
     (state IN ('READY', 'WAITING') AND next_poll_at <= UTC_TIMESTAMP(6))
     OR (state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6))
   )
+  AND EXISTS (SELECT 1 FROM afv_generation_submission s
+              WHERE s.id = afv_remote_generation_job.submission_id AND s.kind = 'ECHO')
 ORDER BY next_poll_at, id
 LIMIT 128
 FOR UPDATE SKIP LOCKED

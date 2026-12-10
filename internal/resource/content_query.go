@@ -27,7 +27,7 @@ func (s *ContentQuery) Storyboard(ctx context.Context, actorUserID, id int64) (m
 		}
 		return nil, err
 	}
-	if err := s.ownProject(ctx, q, row.ProjectID, actorUserID); err != nil {
+	if err := ownProject(ctx, q, row.ProjectID, actorUserID); err != nil {
 		return nil, err
 	}
 	return StoryboardVO(row), nil
@@ -35,7 +35,7 @@ func (s *ContentQuery) Storyboard(ctx context.Context, actorUserID, id int64) (m
 
 func (s *ContentQuery) StoryboardByProject(ctx context.Context, actorUserID, projectID int64) (map[string]any, error) {
 	q := sqlcdb.New(s.db)
-	if err := s.ownProject(ctx, q, sql.NullInt64{Int64: projectID, Valid: projectID > 0}, actorUserID); err != nil {
+	if err := ownProject(ctx, q, sql.NullInt64{Int64: projectID, Valid: projectID > 0}, actorUserID); err != nil {
 		return nil, err
 	}
 	row, err := q.GetLatestStoryboardByProject(ctx, sql.NullInt64{Int64: projectID, Valid: true})
@@ -157,7 +157,7 @@ func (s *ContentQuery) Asset(ctx context.Context, actorUserID, id int64) (map[st
 		}
 		return nil, err
 	}
-	if err := s.ownProject(ctx, q, row.ProjectID, actorUserID); err != nil {
+	if err := ownProject(ctx, q, row.ProjectID, actorUserID); err != nil {
 		return nil, err
 	}
 	return AssetVO(row), nil
@@ -170,7 +170,7 @@ func (s *ContentQuery) Assets(ctx context.Context, actorUserID int64, projectID 
 		if *projectID <= 0 {
 			return nil, apperr.BadRequest("projectId 无效")
 		}
-		if err := s.ownProject(ctx, q, sql.NullInt64{Int64: *projectID, Valid: true}, actorUserID); err != nil {
+		if err := ownProject(ctx, q, sql.NullInt64{Int64: *projectID, Valid: true}, actorUserID); err != nil {
 			return nil, err
 		}
 		project = sql.NullInt64{Int64: *projectID, Valid: true}
@@ -232,21 +232,21 @@ func (s *ContentQuery) assetItems(ctx context.Context, assetID int64) ([]map[str
 
 func (s *ContentQuery) ImageTask(ctx context.Context, actorUserID int64, publicID string) (map[string]any, error) {
 	q := sqlcdb.New(s.db)
-	row, err := q.GetImageTaskByPublicID(ctx, publicID)
+	row, err := readableImageTask(ctx, q, actorUserID, publicID)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, apperr.NotFound("生图任务不存在")
-		}
 		return nil, err
 	}
-	if err := s.canReadTask(ctx, q, row.UserID, row.ProjectID, actorUserID); err != nil {
+	summary, err := imageExecutionSummary(ctx, q, row.ID, actorUserID)
+	if err != nil {
 		return nil, err
 	}
 	version, err := maxVersion(ctx, q, TypeImageTask, row.ID)
 	if err != nil {
 		return nil, err
 	}
-	return ImageTaskVO(row, version), nil
+	vo := ImageTaskVO(row, version)
+	vo["execution"] = summary
+	return vo, nil
 }
 
 func (s *ContentQuery) ImageTaskPage(ctx context.Context, actorUserID int64, pageNo, pageSize int) (map[string]any, error) {
@@ -255,20 +255,30 @@ func (s *ContentQuery) ImageTaskPage(ctx context.Context, actorUserID int64, pag
 		return nil, err
 	}
 	q := sqlcdb.New(s.db)
-	total, err := q.CountImageTasksByUser(ctx, actorUserID)
+	total, err := q.CountImageTasksByUser(ctx, sqlcdb.CountImageTasksByUserParams{ActorUserID: actorUserID})
 	if err != nil {
 		return nil, err
 	}
 	rows, err := q.PageImageTasksByUser(ctx, sqlcdb.PageImageTasksByUserParams{
-		UserID: actorUserID,
-		Limit:  int32(pageSize),
-		Offset: int32((pageNo - 1) * pageSize),
+		ActorUserID: actorUserID,
+		Limit:       int32(pageSize),
+		Offset:      int32((pageNo - 1) * pageSize),
 	})
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	executions, err := imageExecutionSummaries(ctx, q, ids, actorUserID)
+	if err != nil {
+		return nil, err
+	}
 	return taskPage(ctx, q, TypeImageTask, rows, total, func(row sqlcdb.AfvImageTask) int64 { return row.ID }, func(row sqlcdb.AfvImageTask, version int32) map[string]any {
-		return ImageTaskVO(row, version)
+		vo := ImageTaskVO(row, version)
+		vo["execution"] = executions[row.ID]
+		return vo
 	})
 }
 
@@ -281,7 +291,7 @@ func (s *ContentQuery) ImageItems(ctx context.Context, actorUserID, taskID int64
 		}
 		return nil, err
 	}
-	if err := s.canReadTask(ctx, q, task.UserID, task.ProjectID, actorUserID); err != nil {
+	if err := RequireTaskRead(ctx, q, task.UserID, task.ProjectID, actorUserID); err != nil {
 		return nil, err
 	}
 	rows, err := q.ListImageItemsByTask(ctx, taskID)
@@ -300,7 +310,7 @@ func (s *ContentQuery) VideoTask(ctx context.Context, actorUserID int64, publicI
 		}
 		return nil, err
 	}
-	if err := s.canReadTask(ctx, q, row.UserID, row.ProjectID, actorUserID); err != nil {
+	if err := RequireTaskRead(ctx, q, row.UserID, row.ProjectID, actorUserID); err != nil {
 		return nil, err
 	}
 	version, err := maxVersion(ctx, q, TypeVideoTask, row.ID)
@@ -316,14 +326,14 @@ func (s *ContentQuery) VideoTaskPage(ctx context.Context, actorUserID int64, pag
 		return nil, err
 	}
 	q := sqlcdb.New(s.db)
-	total, err := q.CountVideoTasksByUser(ctx, actorUserID)
+	total, err := q.CountVideoTasksByUser(ctx, sqlcdb.CountVideoTasksByUserParams{ActorUserID: actorUserID})
 	if err != nil {
 		return nil, err
 	}
 	rows, err := q.PageVideoTasksByUser(ctx, sqlcdb.PageVideoTasksByUserParams{
-		UserID: actorUserID,
-		Limit:  int32(pageSize),
-		Offset: int32((pageNo - 1) * pageSize),
+		ActorUserID: actorUserID,
+		Limit:       int32(pageSize),
+		Offset:      int32((pageNo - 1) * pageSize),
 	})
 	if err != nil {
 		return nil, err
@@ -344,6 +354,26 @@ func (s *ContentQuery) DeleteVideoTask(ctx context.Context, actorUserID, id int6
 func (s *ContentQuery) deleteGenerationTask(ctx context.Context, actorUserID, id int64, image bool) error {
 	return withTx(ctx, s.db, func(tx *sql.Tx) error {
 		q := sqlcdb.New(tx)
+		readProject := q.GetVideoTaskProjectID
+		if image {
+			readProject = q.GetImageTaskProjectID
+		}
+		project, err := readProject(ctx, id)
+		if err == sql.ErrNoRows {
+			return apperr.NotFound("生成任务不存在")
+		}
+		if err != nil {
+			return err
+		}
+		if project.Valid {
+			_, err := q.LockOwnedProjectByID(ctx, sqlcdb.LockOwnedProjectByIDParams{ID: project.Int64, OwnerID: actorUserID})
+			if err == sql.ErrNoRows {
+				return apperr.Forbidden("无权访问该项目")
+			}
+			if err != nil {
+				return err
+			}
+		}
 		if image {
 			row, err := q.LockImageTaskByID(ctx, id)
 			if err != nil {
@@ -352,11 +382,18 @@ func (s *ContentQuery) deleteGenerationTask(ctx context.Context, actorUserID, id
 				}
 				return err
 			}
-			if row.UserID != actorUserID {
+			if row.ProjectID != project || (!project.Valid && row.UserID != actorUserID) {
 				return apperr.Forbidden("无权访问该任务")
 			}
 			if !DeletableTaskStatus(row.Status) {
 				return apperr.Conflict("请等待图片生成结束后再删除记录")
+			}
+			active, err := q.CountActiveImageJobsForTask(ctx, id)
+			if err != nil {
+				return err
+			}
+			if active != 0 {
+				return apperr.Conflict("供应商执行仍未确认结束")
 			}
 			if err := q.SoftDeleteImageItemsByTask(ctx, row.ID); err != nil {
 				return err
@@ -377,7 +414,7 @@ func (s *ContentQuery) deleteGenerationTask(ctx context.Context, actorUserID, id
 			}
 			return err
 		}
-		if row.UserID != actorUserID {
+		if row.ProjectID != project || (!project.Valid && row.UserID != actorUserID) {
 			return apperr.Forbidden("无权访问该任务")
 		}
 		if !DeletableTaskStatus(row.Status) {
@@ -419,7 +456,7 @@ func (s *ContentQuery) VideoItems(ctx context.Context, actorUserID, taskID int64
 		}
 		return nil, err
 	}
-	if err := s.canReadTask(ctx, q, task.UserID, task.ProjectID, actorUserID); err != nil {
+	if err := RequireTaskRead(ctx, q, task.UserID, task.ProjectID, actorUserID); err != nil {
 		return nil, err
 	}
 	rows, err := q.ListVideoItemsByTask(ctx, taskID)
@@ -429,7 +466,7 @@ func (s *ContentQuery) VideoItems(ctx context.Context, actorUserID, taskID int64
 	return mapRows(rows, VideoItemVO), nil
 }
 
-func (s *ContentQuery) ownProject(ctx context.Context, q *sqlcdb.Queries, projectID sql.NullInt64, actorUserID int64) error {
+func ownProject(ctx context.Context, q *sqlcdb.Queries, projectID sql.NullInt64, actorUserID int64) error {
 	if !projectID.Valid || projectID.Int64 <= 0 {
 		return apperr.Forbidden("无权访问该项目")
 	}
@@ -443,12 +480,13 @@ func (s *ContentQuery) ownProject(ctx context.Context, q *sqlcdb.Queries, projec
 	return err
 }
 
-func (s *ContentQuery) canReadTask(ctx context.Context, q *sqlcdb.Queries, userID int64, projectID sql.NullInt64, actorUserID int64) error {
+// RequireTaskRead 以当前项目归属校验项目任务，个人任务按发起人校验。
+func RequireTaskRead(ctx context.Context, q *sqlcdb.Queries, userID int64, projectID sql.NullInt64, actorUserID int64) error {
+	if projectID.Valid {
+		return ownProject(ctx, q, projectID, actorUserID)
+	}
 	if userID == actorUserID {
 		return nil
-	}
-	if projectID.Valid {
-		return s.ownProject(ctx, q, projectID, actorUserID)
 	}
 	return apperr.Forbidden("无权访问该任务")
 }

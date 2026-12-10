@@ -117,8 +117,10 @@ func NewRouter(deps Deps) http.Handler {
 		pr.Delete("/api/asset/{id}", deps.handleAssetDelete)
 
 		pr.Post("/api/generation/echo", deps.handleGenerationEcho)
+		registerGenerationExecutionReads(pr, deps.Content.ImageExecution)
 		pr.Get("/api/generation/submissions/{id}", deps.handleGenerationSubmissionGet)
 		pr.Post("/api/generation/image", deps.handleImageTaskCreate)
+		pr.Post("/api/generation/image/submit", deps.handleImageSubmit)
 		pr.Put("/api/generation/image", deps.handleImageTaskUpdate)
 		pr.Get("/api/generation/image/page", deps.handleImageTaskPage)
 		pr.Get("/api/generation/image/{id}/items", deps.handleImageItems)

@@ -12,3 +12,9 @@ sql:
         sql_package: "database/sql"
         emit_json_tags: true
         emit_empty_slices: true
+        overrides:
+          # 作业完成前结果为 SQL NULL。database/sql 可以将其读取为 nil 字节切片。
+          - column: "afv_remote_generation_job.result_json"
+            go_type:
+              type: "byte"
+              slice: true

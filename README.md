@@ -40,4 +40,4 @@ curl -s http://127.0.0.1:18080/healthz
 
 `/healthz` 会探活 MySQL 与 Redis。
 
-当前进度：阶段4异步生成任务进行中；阶段5已补充分镜、资产、图片/视频任务的数据层。讲解见 `dev-docs/2-in-progress/20261122-phase5-storyboard-asset-tasks/guide/`。
+阶段 4 的 Echo 租约队列已通过 HTTP 验收；阶段 5 已提供分镜、资产及图片/视频任务的数据层。个人文生图已接入任务受理，接下来实现供应商执行和结果回写。[图片提交范围与请求示例](dev-docs/2-in-progress/20261207-image-submission/development-plan.md)

@@ -91,6 +91,8 @@ WHERE (
     (state IN ('READY', 'WAITING') AND next_poll_at <= UTC_TIMESTAMP(6))
     OR (state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6))
   )
+  AND EXISTS (SELECT 1 FROM afv_generation_submission s
+              WHERE s.id = afv_remote_generation_job.submission_id AND s.kind = 'ECHO')
 ORDER BY next_poll_at, id
 LIMIT 128
 FOR UPDATE SKIP LOCKED;

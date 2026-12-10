@@ -41,7 +41,11 @@ func WriteErr(w http.ResponseWriter, httpStatus int, code int, msg string) {
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var ae *apperr.Error
 	if errors.As(err, &ae) {
-		WriteErr(w, ae.HTTPStatus, ae.Code, ae.Msg)
+		body := Result{Code: ae.Code, Msg: ae.Msg}
+		if ae.ErrorCode != "" {
+			body.Data = map[string]string{"errorCode": ae.ErrorCode}
+		}
+		write(w, ae.HTTPStatus, body)
 		return
 	}
 	logging.From(r.Context()).ErrorContext(r.Context(), "未处理错误", "err", err)

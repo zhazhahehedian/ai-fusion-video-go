@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/zhazhahehedian/ai-fusion-video-go/internal/apperr"
+	"github.com/zhazhahehedian/ai-fusion-video-go/internal/resource"
 	"github.com/zhazhahehedian/ai-fusion-video-go/internal/sqlcdb"
 )
 
@@ -60,14 +61,6 @@ func (s *Service) EnqueueEcho(ctx context.Context, actorUserID int64, req EchoRe
 		modelJSON, err := json.Marshal(map[string]any{
 			"id":   0,
 			"name": "echo-stub",
-		})
-		if err != nil {
-			return err
-		}
-		payload, err := json.Marshal(map[string]any{
-			"submissionId": submissionID,
-			"state":        StateQueued,
-			"revision":     1,
 		})
 		if err != nil {
 			return err
@@ -129,12 +122,7 @@ func (s *Service) EnqueueEcho(ctx context.Context, actorUserID int64, req EchoRe
 		}); err != nil {
 			return err
 		}
-		if err := q.InsertAsyncOutbox(ctx, sqlcdb.InsertAsyncOutboxParams{
-			EventKey:    "generation:" + submissionID + ":1",
-			EventType:   EventGenerationAccepted,
-			AggregateID: submissionID,
-			PayloadJson: payload,
-		}); err != nil {
+		if err := enqueueAccepted(ctx, q, submissionID); err != nil {
 			return err
 		}
 
@@ -150,6 +138,16 @@ func (s *Service) EnqueueEcho(ctx context.Context, actorUserID int64, req EchoRe
 	return out, err
 }
 
+func enqueueAccepted(ctx context.Context, q *sqlcdb.Queries, id string) error {
+	payload, err := json.Marshal(map[string]any{"submissionId": id, "state": StateQueued, "revision": 1})
+	if err != nil {
+		return err
+	}
+	return q.InsertAsyncOutbox(ctx, sqlcdb.InsertAsyncOutboxParams{
+		EventKey: "generation:" + id + ":1", EventType: EventGenerationAccepted, AggregateID: id, PayloadJson: payload,
+	})
+}
+
 func (s *Service) GetSubmission(ctx context.Context, actorUserID int64, id string) (SubmissionView, error) {
 	q := sqlcdb.New(s.db)
 	row, err := q.GetGenerationSubmissionByID(ctx, id)
@@ -159,7 +157,18 @@ func (s *Service) GetSubmission(ctx context.Context, actorUserID int64, id strin
 		}
 		return SubmissionView{}, err
 	}
-	if row.ActorUserID != actorUserID {
+	if row.Kind == KindImage {
+		task, err := q.GetImageTaskByID(ctx, row.TaskID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return SubmissionView{}, apperr.NotFound("生图任务不存在")
+		}
+		if err != nil {
+			return SubmissionView{}, err
+		}
+		if err := resource.RequireTaskRead(ctx, q, task.UserID, task.ProjectID, actorUserID); err != nil {
+			return SubmissionView{}, err
+		}
+	} else if row.ActorUserID != actorUserID {
 		return SubmissionView{}, apperr.Forbidden("无权查看该生成任务")
 	}
 	jobs, err := q.ListJobsBySubmissionID(ctx, id)
@@ -182,7 +191,9 @@ func (s *Service) GetSubmission(ctx context.Context, actorUserID int64, id strin
 		var input struct {
 			Prompt string `json:"prompt"`
 		}
-		_ = json.Unmarshal(jobs[0].InputJson, &input)
+		if err := json.Unmarshal(jobs[0].InputJson, &input); err != nil {
+			return SubmissionView{}, fmt.Errorf("读取作业 %s 的输入: %w", jobs[0].ID, err)
+		}
 		view.Prompt = input.Prompt
 	}
 	for _, job := range jobs {
@@ -192,7 +203,9 @@ func (s *Service) GetSubmission(ctx context.Context, actorUserID int64, id strin
 			Phase:        job.Phase,
 			PollAttempts: job.PollAttempts,
 			Revision:     job.Revision,
-			ResultJSON:   job.ResultJson,
+		}
+		if row.Kind == KindEcho {
+			jv.ResultJSON = job.ResultJson
 		}
 		if job.ProviderTaskID.Valid {
 			v := job.ProviderTaskID.String

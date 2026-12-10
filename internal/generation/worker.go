@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -222,7 +223,11 @@ func (w *Worker) finishStub(ctx context.Context, claim Claim, job Job) error {
 	var input struct {
 		Prompt string `json:"prompt"`
 	}
-	_ = json.Unmarshal(job.InputJSON, &input)
+	if err := json.Unmarshal(job.InputJSON, &input); err != nil {
+		fctx, cancel := w.finishCtx(ctx)
+		defer cancel()
+		return w.repo.Fail(fctx, claim, StateFailed, "INVALID_JOB_INPUT", fmt.Sprintf("Echo 作业输入无效: %v", err))
+	}
 
 	result, err := json.Marshal(map[string]any{
 		"state": "SUCCEEDED",

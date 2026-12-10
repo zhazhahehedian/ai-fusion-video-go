@@ -10,6 +10,7 @@
 | [04 作业队列](04-lease-queue.md) | 租约、截止时间、执行身份、额度 |
 | [05 时间](05-time.md) | 作业 UTC 与内容表会话时间 |
 | [06 外部进程](06-process-runner.md) | 输出上限与杀进程后的等待 |
+| [07 提交两张图片](07-image-submission.md) | 跟一次请求读懂受理事务、并发重放、条目拆分和 READY 状态 |
 
 ```mermaid
 flowchart LR

@@ -1,4 +1,4 @@
-# 阶段4：异步生成任务与媒体（进行中）
+# 阶段4：异步生成任务与媒体
 
 对齐学习路线「Go 练习 ③」：MySQL 租约队列 + `FOR UPDATE SKIP LOCKED` + `owner_epoch` fencing；worker ticker / 信号量 / heartbeat / 优雅停机；`exec.CommandContext` 跑外部进程（ffmpeg）。
 
@@ -30,7 +30,6 @@
 - 真实 image/video 策略、ComposeVideo 多镜头拼接、MediaBlobStore
 - generation_event / media_job_event 游标
 - 按 ai_model 完整 hasCapacity
-- Docker 冒烟（暂缓，本地无 Docker 时跳过）
 
 ## 包落点
 
