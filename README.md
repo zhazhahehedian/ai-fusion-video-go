@@ -40,4 +40,4 @@ curl -s http://127.0.0.1:18080/healthz
 
 `/healthz` 会探活 MySQL 与 Redis。
 
-阶段 4 的 Echo 租约队列已通过 HTTP 验收；阶段 5 已提供分镜、资产及图片/视频任务的数据层。个人文生图已接入任务受理，接下来实现供应商执行和结果回写。[图片提交范围与请求示例](dev-docs/2-in-progress/20261207-image-submission/development-plan.md)
+阶段 4 的 Echo 租约队列、阶段 5 的分镜/资产/任务数据层，以及个人文生图全链路（受理 → 三维额度领取 → OpenAI 同步生图 → AES 本地托管 `media://` → 票据解密读图）均已完成并归档。学习讲解见 [技术讲解](dev-docs/guide/tech/README.md) 与 [业务逻辑讲解](dev-docs/guide/business/README.md)；最近一次需求验收见 [图片提交与执行闭环验收](dev-docs/3-completed/20261207-image-submission/completion-summary.md)。

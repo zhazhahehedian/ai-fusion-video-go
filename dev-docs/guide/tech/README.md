@@ -10,15 +10,19 @@
 | [04 作业队列](04-lease-queue.md) | 租约、截止时间、执行身份、额度 |
 | [05 时间](05-time.md) | 作业 UTC 与内容表会话时间 |
 | [06 外部进程](06-process-runner.md) | 输出上限与杀进程后的等待 |
-| [07 提交两张图片](07-image-submission.md) | 跟一次请求读懂受理事务、并发重放、条目拆分和 READY 状态 |
+| [07 提交两张图片](07-image-submission.md) | 跟一次请求读懂受理事务、并发重放、权限防篡改和条目拆分 |
+| [08 图片执行与托管媒体](08-image-execution-and-media.md) | 三维实时额度、付费 POST 五步边界、SSRF 防护、AES 本地托管 `media://`、票据读图与多作业聚合 |
 
 ```mermaid
 flowchart LR
   HTTP[chi HTTP] --> CMD[资源命令事务]
-  HTTP --> Q[内容查询]
+  HTTP --> Q[内容查询 / 票据读图]
   CMD --> DB[(MySQL)]
   Q --> DB
+  Q --> BLOB[本地加密 .afvblob]
   WORKER[生成 / 媒体 worker] --> DB
+  WORKER --> PROVIDER[OpenAI 兼容生图]
+  WORKER --> BLOB
   WORKER --> PROC[外部进程]
   OUTBOX[outbox] --> DB
 ```
