@@ -106,16 +106,17 @@ func run(logOut io.Writer) int {
 	mediaWorker := media.NewWorker(mediaRepo, cfg.FFmpegPath, logger)
 
 	handler := httpapi.NewRouter(httpapi.Deps{
-		Logger:     logger,
-		DB:         db,
-		Redis:      rdb,
-		Auth:       authSvc,
-		Projects:   projectSvc,
-		Commands:   commandSvc,
-		Scripts:    scriptQuery,
-		Content:    contentQuery,
-		Generation: generationSvc,
-		Media:      mediaSvc,
+		Logger:       logger,
+		DB:           db,
+		Redis:        rdb,
+		Auth:         authSvc,
+		Projects:     projectSvc,
+		Commands:     commandSvc,
+		Scripts:      scriptQuery,
+		Content:      contentQuery,
+		Generation:   generationSvc,
+		Media:        mediaSvc,
+		ManagedMedia: media.NewManagedService(db, cfg.LocalStorageBasePath, cfg.MediaMasterKey, cfg.MediaTicketSecret),
 	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

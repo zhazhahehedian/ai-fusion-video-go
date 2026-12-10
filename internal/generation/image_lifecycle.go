@@ -91,9 +91,9 @@ func (r *Repository) PublishImageJobResults(ctx context.Context, claim Claim, ou
 		case len(outputs) < len(ids):
 			state, code, message = StatePartialFailed, "PROVIDER_OUTPUTS_MISSING", missingImageOutputs
 		}
-		for index, id := range ids {
+		for index, item := range ids {
 			if index >= len(outputs) {
-				if err := failBoundItem(ctx, q, id, message); err != nil {
+				if err := failBoundItem(ctx, q, item, message); err != nil {
 					return err
 				}
 				continue
@@ -102,7 +102,10 @@ func (r *Repository) PublishImageJobResults(ctx context.Context, claim Claim, ou
 			if strings.TrimSpace(url) == "" {
 				return errors.New("图片输出地址为空")
 			}
-			if err := q.PublishBoundImageItem(ctx, sqlcdb.PublishBoundImageItemParams{ID: id, ImageUrl: sql.NullString{String: url, Valid: true}}); err != nil {
+			n, err := q.PublishBoundImageItem(ctx, sqlcdb.PublishBoundImageItemParams{
+				ID: item.id, Version: item.version, ImageUrl: sql.NullString{String: url, Valid: true},
+			})
+			if err := checkImageItemWrite(n, err); err != nil {
 				return err
 			}
 		}
@@ -121,8 +124,8 @@ func (r *Repository) FailImageJob(ctx context.Context, claim Claim, state, code,
 		if err != nil {
 			return err
 		}
-		for _, id := range ids {
-			if err := failBoundItem(ctx, q, id, message); err != nil {
+		for _, item := range ids {
+			if err := failBoundItem(ctx, q, item, message); err != nil {
 				return err
 			}
 		}
@@ -130,28 +133,55 @@ func (r *Repository) FailImageJob(ctx context.Context, claim Claim, state, code,
 	})
 }
 
+type boundImageItem struct {
+	id      int64
+	version int32
+}
+
 // 锁顺序独立于供应商输出顺序。返回原始顺序用于结果配对。
-func lockImageItems(ctx context.Context, q *sqlcdb.Queries, job Job, taskID int64, requirePending bool) ([]int64, error) {
+func lockImageItems(ctx context.Context, q *sqlcdb.Queries, job Job, taskID int64, requirePending bool) ([]boundImageItem, error) {
 	ids, err := resultItemIDs(job.InputJSON, job.ItemID)
 	if err != nil {
 		return nil, err
 	}
 	order := slices.Clone(ids)
 	slices.Sort(order)
+	pending := make(map[int64]int32, len(ids))
 	for _, id := range order {
-		status, err := q.LockBoundImageItem(ctx, sqlcdb.LockBoundImageItemParams{ID: id, TaskID: taskID})
+		row, err := q.LockBoundImageItem(ctx, sqlcdb.LockBoundImageItemParams{ID: id, TaskID: taskID})
 		if err != nil {
 			return nil, fmt.Errorf("锁定任务 %d 的条目 %d: %w", taskID, id, err)
 		}
-		if requirePending && (!status.Valid || status.Int32 != 0) {
+		if row.Status.Valid && row.Status.Int32 == 0 {
+			pending[id] = row.Version
+		} else if requirePending {
 			return nil, apperr.Conflict("图片条目已不在待处理状态")
 		}
 	}
-	return ids, nil
+	var items []boundImageItem
+	for _, id := range ids {
+		if version, ok := pending[id]; ok {
+			items = append(items, boundImageItem{id, version})
+		}
+	}
+	return items, nil
 }
 
-func failBoundItem(ctx context.Context, q *sqlcdb.Queries, id int64, message string) error {
-	return q.FailBoundImageItem(ctx, sqlcdb.FailBoundImageItemParams{ID: id, ErrorMsg: sql.NullString{String: message, Valid: message != ""}})
+func failBoundItem(ctx context.Context, q *sqlcdb.Queries, item boundImageItem, message string) error {
+	n, err := q.FailBoundImageItem(ctx, sqlcdb.FailBoundImageItemParams{
+		ID: item.id, Version: item.version, ErrorMsg: sql.NullString{String: message, Valid: message != ""},
+	})
+	return checkImageItemWrite(n, err)
+}
+
+func checkImageItemWrite(n int64, err error) error {
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return apperr.Conflict("图片条目状态或版本已变更")
+	}
+	return nil
 }
 
 type imageAggregate struct {

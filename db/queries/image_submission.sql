@@ -15,12 +15,6 @@ SELECT a.image_protocol,
 FROM afv_api_config a
 WHERE a.id = ? AND a.status = 1 AND a.deleted = 0;
 
--- name: ListImageStorageChoices :many
-SELECT type, base_path, is_default, status
-FROM afv_storage_config WHERE deleted = 0
-ORDER BY (is_default = 1 AND status = 1) DESC, id
-LIMIT 2;
-
 -- name: InsertQueuedImageItem :execlastid
 INSERT INTO afv_image_item (task_id, status, create_time, update_time)
 VALUES (?, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP());

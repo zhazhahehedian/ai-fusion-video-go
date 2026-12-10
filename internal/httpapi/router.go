@@ -18,17 +18,27 @@ import (
 	"github.com/zhazhahehedian/ai-fusion-video-go/internal/resource"
 )
 
+type authService interface {
+	Login(context.Context, string, string) (auth.LoginResult, error)
+	Register(context.Context, string, string, string, string) (auth.LoginResult, error)
+	Refresh(context.Context, string) (auth.LoginResult, error)
+	Logout(context.Context, string) error
+	UserInfo(context.Context, int64) (auth.UserInfo, error)
+	ResolveAccessToken(context.Context, string) (auth.Session, error)
+}
+
 type Deps struct {
-	Logger     *slog.Logger
-	DB         *sql.DB
-	Redis      *redis.Client
-	Auth       *auth.Service
-	Projects   *project.Service
-	Commands   *resource.Service
-	Scripts    *resource.ScriptQuery
-	Content    *resource.ContentQuery
-	Generation *generation.Service
-	Media      *media.Service
+	Logger       *slog.Logger
+	DB           *sql.DB
+	Redis        *redis.Client
+	Auth         authService
+	Projects     *project.Service
+	Commands     *resource.Service
+	Scripts      *resource.ScriptQuery
+	Content      *resource.ContentQuery
+	Generation   *generation.Service
+	Media        *media.Service
+	ManagedMedia *media.ManagedService
 	// MaxBodyBytes 为 0 时使用 DefaultMaxBodyBytes。
 	MaxBodyBytes int64
 }
@@ -43,6 +53,8 @@ func NewRouter(deps Deps) http.Handler {
 	r.Use(Recover)
 	r.Use(LimitRequestBody(maxBodyBytes(deps)))
 
+	r.Get("/api/media-content/{id}", deps.handleManagedContent)
+	r.Head("/api/media-content/{id}", deps.handleManagedContent)
 	r.Get("/healthz", deps.handleHealthz)
 
 	r.Route("/api/auth", func(ar chi.Router) {
@@ -133,6 +145,7 @@ func NewRouter(deps Deps) http.Handler {
 		pr.Get("/api/generation/video/{taskId}", deps.handleVideoTaskGet)
 		pr.Delete("/api/generation/video/{id}", deps.handleVideoTaskDelete)
 
+		pr.Post("/api/media-resources/{id}/access", deps.handleManagedAccess)
 		pr.Post("/api/media/jobs", deps.handleMediaEnqueue)
 		pr.Get("/api/media/jobs/{id}", deps.handleMediaJobGet)
 	})

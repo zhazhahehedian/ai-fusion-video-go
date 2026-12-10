@@ -7,7 +7,7 @@ import (
 )
 
 func TestJobSQLUsesUTCTimestamp(t *testing.T) {
-	for _, path := range []string{"../../db/queries/generation.sql", "../../db/queries/image_execution.sql", "../../db/queries/media.sql"} {
+	for _, path := range []string{"../../db/queries/generation.sql", "../../db/queries/image_execution.sql", "../../db/queries/media.sql", "../../db/queries/managed_media.sql"} {
 		body, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

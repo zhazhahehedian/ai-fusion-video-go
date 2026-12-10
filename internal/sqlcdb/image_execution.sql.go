@@ -39,19 +39,23 @@ func (q *Queries) CountSucceededImageItems(ctx context.Context, taskID int64) (i
 	return count, err
 }
 
-const failBoundImageItem = `-- name: FailBoundImageItem :exec
-UPDATE afv_image_item SET status = 2, error_msg = ?, update_time = UTC_TIMESTAMP()
-WHERE id = ? AND status = 0 AND deleted = 0
+const failBoundImageItem = `-- name: FailBoundImageItem :execrows
+UPDATE afv_image_item SET status = 2, error_msg = ?, version = version + 1, update_time = UTC_TIMESTAMP()
+WHERE id = ? AND version = ? AND status = 0 AND deleted = 0
 `
 
 type FailBoundImageItemParams struct {
 	ErrorMsg sql.NullString `json:"error_msg"`
 	ID       int64          `json:"id"`
+	Version  int32          `json:"version"`
 }
 
-func (q *Queries) FailBoundImageItem(ctx context.Context, arg FailBoundImageItemParams) error {
-	_, err := q.db.ExecContext(ctx, failBoundImageItem, arg.ErrorMsg, arg.ID)
-	return err
+func (q *Queries) FailBoundImageItem(ctx context.Context, arg FailBoundImageItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, failBoundImageItem, arg.ErrorMsg, arg.ID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getActiveGenerationAttempt = `-- name: GetActiveGenerationAttempt :one
@@ -167,7 +171,7 @@ func (q *Queries) ListImageAggregateJobs(ctx context.Context, submissionID strin
 }
 
 const lockBoundImageItem = `-- name: LockBoundImageItem :one
-SELECT status FROM afv_image_item
+SELECT status, version FROM afv_image_item
 WHERE id = ? AND task_id = ? AND deleted = 0 FOR UPDATE
 `
 
@@ -176,11 +180,16 @@ type LockBoundImageItemParams struct {
 	TaskID int64 `json:"task_id"`
 }
 
-func (q *Queries) LockBoundImageItem(ctx context.Context, arg LockBoundImageItemParams) (sql.NullInt32, error) {
+type LockBoundImageItemRow struct {
+	Status  sql.NullInt32 `json:"status"`
+	Version int32         `json:"version"`
+}
+
+func (q *Queries) LockBoundImageItem(ctx context.Context, arg LockBoundImageItemParams) (LockBoundImageItemRow, error) {
 	row := q.db.QueryRowContext(ctx, lockBoundImageItem, arg.ID, arg.TaskID)
-	var status sql.NullInt32
-	err := row.Scan(&status)
-	return status, err
+	var i LockBoundImageItemRow
+	err := row.Scan(&i.Status, &i.Version)
+	return i, err
 }
 
 const lockExecutionProject = `-- name: LockExecutionProject :one
@@ -268,20 +277,24 @@ func (q *Queries) MarkGenerationAttemptSubmitted(ctx context.Context, arg MarkGe
 	return result.RowsAffected()
 }
 
-const publishBoundImageItem = `-- name: PublishBoundImageItem :exec
+const publishBoundImageItem = `-- name: PublishBoundImageItem :execrows
 UPDATE afv_image_item
-SET status = 1, image_url = ?, error_msg = NULL, update_time = UTC_TIMESTAMP()
-WHERE id = ? AND status = 0 AND deleted = 0
+SET status = 1, image_url = ?, error_msg = NULL, version = version + 1, update_time = UTC_TIMESTAMP()
+WHERE id = ? AND version = ? AND status = 0 AND deleted = 0
 `
 
 type PublishBoundImageItemParams struct {
 	ImageUrl sql.NullString `json:"image_url"`
 	ID       int64          `json:"id"`
+	Version  int32          `json:"version"`
 }
 
-func (q *Queries) PublishBoundImageItem(ctx context.Context, arg PublishBoundImageItemParams) error {
-	_, err := q.db.ExecContext(ctx, publishBoundImageItem, arg.ImageUrl, arg.ID)
-	return err
+func (q *Queries) PublishBoundImageItem(ctx context.Context, arg PublishBoundImageItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, publishBoundImageItem, arg.ImageUrl, arg.ID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const storeAttemptReceipt = `-- name: StoreAttemptReceipt :exec

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/zhazhahehedian/ai-fusion-video-go/internal/apperr"
+	"github.com/zhazhahehedian/ai-fusion-video-go/internal/media"
 	"github.com/zhazhahehedian/ai-fusion-video-go/internal/sqlcdb"
 )
 
@@ -97,25 +98,6 @@ func singleImagePerRequest(config map[string]json.RawMessage) (bool, error) {
 
 // 与 Java 内置本地存储规则一致：配置表为空时使用内置本地存储。
 func checkImageStorage(ctx context.Context, q *sqlcdb.Queries) error {
-	rows, err := q.ListImageStorageChoices(ctx)
-	if err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	active := 0
-	for _, row := range rows {
-		if row.IsDefault != 1 || row.Status != 1 {
-			continue
-		}
-		active++
-		if strings.TrimSpace(row.Type) != "local" || strings.TrimSpace(row.BasePath.String) == "" {
-			return apperr.Coded(400, "MEDIA_STORAGE_CONFIGURATION_INVALID", "当前图片受理需要已配置根目录的本地默认存储")
-		}
-	}
-	if active != 1 {
-		return apperr.Coded(400, "MEDIA_STORAGE_CONFIGURATION_INVALID", "请设置且只设置一个启用的默认存储配置")
-	}
-	return nil
+	_, err := media.DefaultLocalStorage(ctx, q)
+	return err
 }

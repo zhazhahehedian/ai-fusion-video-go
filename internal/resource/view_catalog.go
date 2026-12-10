@@ -198,6 +198,7 @@ func refImageURLsText(raw []byte) any {
 func ImageItemVO(row sqlcdb.AfvImageItem) map[string]any {
 	return map[string]any{
 		"id":             row.ID,
+		"version":        row.Version,
 		"taskId":         row.TaskID,
 		"platformTaskId": nullString(row.PlatformTaskID),
 		"imageUrl":       nullString(row.ImageUrl),

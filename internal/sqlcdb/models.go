@@ -328,6 +328,8 @@ type AfvImageItem struct {
 	CreateTime time.Time `json:"create_time"`
 	// 更新时间（UTC）
 	UpdateTime time.Time `json:"update_time"`
+	// 生成图片条目的内容版本
+	Version int32 `json:"version"`
 }
 
 // 生图任务表
@@ -382,6 +384,32 @@ type AfvImageTask struct {
 	UpdateTime time.Time `json:"update_time"`
 }
 
+// 托管媒体私有密文与服务器密钥，禁止向客户端投影
+type AfvMediaBlob struct {
+	// 每轮接收独立的密文对象标识
+	ID string `json:"id"`
+	// 对应媒体资源标识
+	ResourceID string `json:"resource_id"`
+	// 所属接收代数
+	IngestEpoch int64 `json:"ingest_epoch"`
+	// 实际使用的存储配置编号
+	StorageConfigID int64 `json:"storage_config_id"`
+	// 已固定的存储后端
+	Backend string `json:"backend"`
+	// 密文对象相对位置，不可作为明文地址
+	ObjectKey string `json:"object_key"`
+	// 服务端密钥派生材料，禁止接口返回或日志输出
+	KeysetBytes []byte `json:"keyset_bytes"`
+	// 写入完成后的密文字节数
+	StoredBytes sql.NullInt64 `json:"stored_bytes"`
+	// 对象接收与保留状态
+	State string `json:"state"`
+	// 预留时间
+	CreatedAt time.Time `json:"created_at"`
+	// 确认接收失败或被新接收代数替代的时间
+	OrphanedAt sql.NullTime `json:"orphaned_at"`
+}
+
 // 可恢复媒体处理任务
 type AfvMediaJob struct {
 	// 媒体任务标识
@@ -429,6 +457,68 @@ type AfvMediaJob struct {
 	// 创建时间
 	CreatedAt time.Time `json:"created_at"`
 	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// 经授权登记的不可变媒体资源
+type AfvMediaResource struct {
+	// 不可变媒体资源标识
+	ID string `json:"id"`
+	// 所属项目编号，独立素材为空
+	ProjectID sql.NullInt64 `json:"project_id"`
+	// 所有者类型：一为用户，二为团队
+	OwnerType int8 `json:"owner_type"`
+	// 所有者编号
+	OwnerID int64 `json:"owner_id"`
+	// 经过认证的创建用户编号
+	CreatedBy int64 `json:"created_by"`
+	// 创建时固定的团队作用域
+	ActorTeamID sql.NullInt64 `json:"actor_team_id"`
+	// 创建用户作用域内的幂等键
+	RequestID string `json:"request_id"`
+	// 内容及来源作用域摘要
+	RequestHash string `json:"request_hash"`
+	// 媒体类别
+	MediaKind string `json:"media_kind"`
+	// 经内容检测的媒体类型
+	MimeType string `json:"mime_type"`
+	// 安全处理后的原始文件名
+	OriginalName string `json:"original_name"`
+	// 明文内容字节数
+	ByteSize int64 `json:"byte_size"`
+	// 明文内容校验摘要
+	ContentHash string `json:"content_hash"`
+	// 画面宽度
+	Width sql.NullInt32 `json:"width"`
+	// 画面高度
+	Height sql.NullInt32 `json:"height"`
+	// 持续时间毫秒数
+	DurationMs sql.NullInt64 `json:"duration_ms"`
+	// 是否包含音轨
+	HasAudio bool `json:"has_audio"`
+	// 登记状态
+	State string `json:"state"`
+	// 资源元数据版本
+	Version int32 `json:"version"`
+	// 已完成或正在接收的密文对象标识
+	BlobID sql.NullString `json:"blob_id"`
+	// 接收者隔离代数
+	IngestEpoch int64 `json:"ingest_epoch"`
+	// 本轮接收租约到期时间
+	LeaseUntil sql.NullTime `json:"lease_until"`
+	// 可向用户显示的接收失败原因
+	LastError sql.NullString `json:"last_error"`
+	// 可信操作来源
+	Origin string `json:"origin"`
+	// 发起操作的智能体运行标识
+	AgentRunID sql.NullString `json:"agent_run_id"`
+	// 发起操作的工具调用标识
+	ToolCallID sql.NullString `json:"tool_call_id"`
+	// 发起操作的画布标识
+	CanvasID sql.NullString `json:"canvas_id"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 最近状态变更时间
 	UpdatedAt time.Time `json:"updated_at"`
 }
 

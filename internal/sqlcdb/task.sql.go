@@ -406,7 +406,7 @@ func (q *Queries) GetVideoTaskProjectID(ctx context.Context, id int64) (sql.Null
 }
 
 const listImageItemsByTask = `-- name: ListImageItemsByTask :many
-SELECT id, task_id, platform_task_id, image_url, thumbnail_url, width, height, file_size, status, error_msg, deleted, create_time, update_time FROM afv_image_item
+SELECT id, task_id, platform_task_id, image_url, thumbnail_url, width, height, file_size, status, error_msg, deleted, create_time, update_time, version FROM afv_image_item
 WHERE task_id = ? AND deleted = 0
 ORDER BY id ASC
 `
@@ -434,6 +434,7 @@ func (q *Queries) ListImageItemsByTask(ctx context.Context, taskID int64) ([]Afv
 			&i.Deleted,
 			&i.CreateTime,
 			&i.UpdateTime,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}

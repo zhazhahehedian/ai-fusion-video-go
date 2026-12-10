@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
@@ -18,7 +20,10 @@ type Config struct {
 	RedisPassword string
 	RedisDB       int
 
-	FFmpegPath string
+	FFmpegPath           string
+	LocalStorageBasePath string
+	MediaMasterKey       [32]byte
+	MediaTicketSecret    [32]byte
 
 	// AppEnv 为 development 或 production。默认 development。
 	AppEnv string
@@ -37,16 +42,25 @@ func Load() (Config, error) {
 		HTTPAddr: getenv("HTTP_ADDR", ":18080"),
 		// loc=UTC：驱动把 DATETIME 标成 UTC。OpenMySQL 会补上 time_zone=+00:00，
 		// 让内容表的 CURRENT_TIMESTAMP 墙钟和这个标注一致。作业表仍写 UTC_TIMESTAMP。
-		DatabaseURL:       getenv("DATABASE_URL", "fusion:123456@tcp(127.0.0.1:43306)/ai_fusion_video?parseTime=true&loc=UTC"),
-		RedisAddr:         getenv("REDIS_ADDR", "127.0.0.1:46379"),
-		RedisPassword:     getenv("REDIS_PASSWORD", "123456"),
-		RedisDB:           0,
-		FFmpegPath:        getenv("FFMPEG_PATH", "ffmpeg"),
-		DBMaxOpenConns:    10,
-		DBMaxIdleConns:    5,
-		DBConnMaxLifetime: 30 * time.Minute,
+		DatabaseURL:          getenv("DATABASE_URL", "fusion:123456@tcp(127.0.0.1:43306)/ai_fusion_video?parseTime=true&loc=UTC"),
+		RedisAddr:            getenv("REDIS_ADDR", "127.0.0.1:46379"),
+		RedisPassword:        getenv("REDIS_PASSWORD", "123456"),
+		RedisDB:              0,
+		LocalStorageBasePath: getenv("LOCAL_STORAGE_BASE_PATH", "./data/media"),
+		FFmpegPath:           getenv("FFMPEG_PATH", "ffmpeg"),
+		DBMaxOpenConns:       10,
+		DBMaxIdleConns:       5,
+		DBConnMaxLifetime:    30 * time.Minute,
 	}
 	env, level, format, err := resolveLog(os.Getenv("APP_ENV"), os.Getenv("LOG_LEVEL"), os.Getenv("LOG_FORMAT"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.MediaMasterKey, err = mediaKey(env, "MEDIA_MASTER_KEY")
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.MediaTicketSecret, err = mediaKey(env, "MEDIA_TICKET_SECRET")
 	if err != nil {
 		return Config{}, err
 	}
@@ -54,6 +68,19 @@ func Load() (Config, error) {
 	cfg.LogLevel = level
 	cfg.LogFormat = format
 	return cfg, nil
+}
+
+// 仅 development 使用可重现、按用途区分的开发密钥；生产必须显式提供 32 字节 hex。
+func mediaKey(env, name string) ([32]byte, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" && env == "development" {
+		return sha256.Sum256([]byte("afv-development-only:" + name)), nil
+	}
+	key, err := hex.DecodeString(raw)
+	if err != nil || len(key) != 32 {
+		return [32]byte{}, fmt.Errorf("%s 必须配置为 64 位十六进制密钥", name)
+	}
+	return [32]byte(key), nil
 }
 
 func getenv(key, fallback string) string {

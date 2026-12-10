@@ -26,6 +26,7 @@ func TestContentCommandPipeline(t *testing.T) {
 		"../../db/migrations/00004_generation_jobs.sql",
 		"../../db/migrations/00005_media_job.sql",
 		"../../db/migrations/00006_storyboard_asset_tasks.sql",
+		"../../db/migrations/00008_managed_media_and_item_version.sql",
 	} {
 		if err := applyContentMigration(db, path); err != nil {
 			t.Fatalf("迁移 %s: %v", path, err)
@@ -280,6 +281,7 @@ func TestStoryboardClearKeepsBoard(t *testing.T) {
 		"../../db/migrations/00004_generation_jobs.sql",
 		"../../db/migrations/00005_media_job.sql",
 		"../../db/migrations/00006_storyboard_asset_tasks.sql",
+		"../../db/migrations/00008_managed_media_and_item_version.sql",
 	} {
 		if err := applyContentMigration(db, path); err != nil {
 			t.Fatalf("迁移 %s: %v", path, err)
@@ -380,6 +382,7 @@ func TestScriptSourceWritesChildRevisions(t *testing.T) {
 		"../../db/migrations/00004_generation_jobs.sql",
 		"../../db/migrations/00005_media_job.sql",
 		"../../db/migrations/00006_storyboard_asset_tasks.sql",
+		"../../db/migrations/00008_managed_media_and_item_version.sql",
 	} {
 		if err := applyContentMigration(db, path); err != nil {
 			t.Fatalf("迁移 %s: %v", path, err)

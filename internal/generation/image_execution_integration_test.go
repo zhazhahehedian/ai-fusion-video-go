@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/zhazhahehedian/ai-fusion-video-go/internal/auth"
+	"github.com/zhazhahehedian/ai-fusion-video-go/internal/resource"
 )
 
 func imageRepository(t *testing.T, db *sql.DB, users, projects int64) *Repository {
@@ -214,6 +215,7 @@ func TestMySQLImageBatchResults(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertImageAggregate(t, db, id, tc.state, tc.status, tc.count, 3)
+			assertItemVersions(t, db, id, 1, 1)
 			deliverImageEvents(t, db)
 			stored, err := r.Get(t.Context(), job.ID)
 			if err != nil || stored.State != tc.state || stored.Phase != PhaseFinished || stored.PermitHeld || stored.ResultJSON == nil {
@@ -466,12 +468,14 @@ func TestMySQLImageCancellationBoundary(t *testing.T) {
 		t.Fatalf("错误的提交意图: %+v %v", saved, err)
 	}
 	// 已有业务结果属于用户；结案只更新本作业仍待处理的条目。
-	imageTestExec(t, db, "UPDATE afv_image_item SET status=1,image_url='kept' WHERE id=?", job.ItemID)
+	imageTestExec(t, db, "UPDATE afv_image_item SET status=1,image_url='kept',version=7 WHERE id=?", job.ItemID)
+	imageTestExec(t, db, "UPDATE afv_image_item SET version=3 WHERE status=0")
 	imageTestExec(t, db, "UPDATE afv_remote_generation_job SET result_json=JSON_OBJECT('checkpoint',1) WHERE id=?", job.ID)
 	if err := r.FailImageJob(ctx, job.Claim(), StateCancelled, "CANCELLED", "已取消"); err != nil {
 		t.Fatal(err)
 	}
 	assertImageAggregate(t, db, id, StateCancelled, 4, 1, 2)
+	assertItemVersions(t, db, id, 7, 4)
 	var kept int
 	if err := db.QueryRow("SELECT COUNT(*) FROM afv_image_item WHERE id=? AND status=1 AND image_url='kept' AND error_msg IS NULL", job.ItemID).Scan(&kept); err != nil || kept != 1 {
 		t.Fatalf("已发布条目被覆盖: %d %v", kept, err)
@@ -479,5 +483,22 @@ func TestMySQLImageCancellationBoundary(t *testing.T) {
 	stored, err := r.Get(ctx, job.ID)
 	if err != nil || stored.ResultJSON == nil || stored.PermitHeld {
 		t.Fatalf("取消后作业: %+v %v", stored, err)
+	}
+}
+
+func assertItemVersions(t *testing.T, db *sql.DB, submission string, want ...int32) {
+	t.Helper()
+	var task int64
+	if err := db.QueryRow("SELECT task_id FROM afv_generation_submission WHERE id=?", submission).Scan(&task); err != nil {
+		t.Fatal(err)
+	}
+	items, err := resource.NewContentQuery(db).ImageItems(t.Context(), 43, task)
+	if err != nil || len(items) != len(want) {
+		t.Fatalf("条目数=%d err=%v", len(items), err)
+	}
+	for i, item := range items {
+		if item["version"] != want[i] {
+			t.Fatalf("条目 %d 版本=%v，预期 %d", i, item["version"], want[i])
+		}
 	}
 }

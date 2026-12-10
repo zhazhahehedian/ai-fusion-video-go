@@ -157,48 +157,6 @@ func (q *Queries) ListImageExecutionSummaries(ctx context.Context, ids []int64) 
 	return items, nil
 }
 
-const listImageStorageChoices = `-- name: ListImageStorageChoices :many
-SELECT type, base_path, is_default, status
-FROM afv_storage_config WHERE deleted = 0
-ORDER BY (is_default = 1 AND status = 1) DESC, id
-LIMIT 2
-`
-
-type ListImageStorageChoicesRow struct {
-	Type      string         `json:"type"`
-	BasePath  sql.NullString `json:"base_path"`
-	IsDefault int8           `json:"is_default"`
-	Status    int32          `json:"status"`
-}
-
-func (q *Queries) ListImageStorageChoices(ctx context.Context) ([]ListImageStorageChoicesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listImageStorageChoices)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListImageStorageChoicesRow{}
-	for rows.Next() {
-		var i ListImageStorageChoicesRow
-		if err := rows.Scan(
-			&i.Type,
-			&i.BasePath,
-			&i.IsDefault,
-			&i.Status,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockImageSubmitter = `-- name: LockImageSubmitter :one
 SELECT id FROM sys_user WHERE id = ? AND status = 1 AND deleted = 0 FOR UPDATE
 `

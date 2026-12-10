@@ -16,7 +16,7 @@ import (
 func imageTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db := testMySQL(t)
-	for _, file := range []string{"00001_sys_user_and_project.sql", "00002_resource_command_and_script.sql", "00006_storyboard_asset_tasks.sql", "00007_generation_configuration.sql"} {
+	for _, file := range []string{"00001_sys_user_and_project.sql", "00002_resource_command_and_script.sql", "00006_storyboard_asset_tasks.sql", "00007_generation_configuration.sql", "00008_managed_media_and_item_version.sql"} {
 		if err := applyGooseUp(db, "../../db/migrations/"+file); err != nil {
 			t.Fatal(err)
 		}

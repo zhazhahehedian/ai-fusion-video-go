@@ -6,8 +6,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-queries=(db/queries/image_execution.sql db/queries/generation.sql db/queries/media.sql db/queries/task.sql)
-generated=(internal/sqlcdb/image_execution.sql.go internal/sqlcdb/generation.sql.go internal/sqlcdb/media.sql.go internal/sqlcdb/task.sql.go)
+queries=(db/queries/managed_media.sql db/queries/image_execution.sql db/queries/generation.sql db/queries/media.sql db/queries/task.sql)
+generated=(internal/sqlcdb/managed_media.sql.go internal/sqlcdb/image_execution.sql.go internal/sqlcdb/generation.sql.go internal/sqlcdb/media.sql.go internal/sqlcdb/task.sql.go)
 
 restore() {
   local f

@@ -32,17 +32,17 @@ SET result_json = ?, provider_task_id = ?, phase = 'INGESTING', permit_held = FA
 WHERE id = ?;
 
 -- name: LockBoundImageItem :one
-SELECT status FROM afv_image_item
+SELECT status, version FROM afv_image_item
 WHERE id = ? AND task_id = ? AND deleted = 0 FOR UPDATE;
 
--- name: PublishBoundImageItem :exec
+-- name: PublishBoundImageItem :execrows
 UPDATE afv_image_item
-SET status = 1, image_url = ?, error_msg = NULL, update_time = UTC_TIMESTAMP()
-WHERE id = ? AND status = 0 AND deleted = 0;
+SET status = 1, image_url = ?, error_msg = NULL, version = version + 1, update_time = UTC_TIMESTAMP()
+WHERE id = ? AND version = ? AND status = 0 AND deleted = 0;
 
--- name: FailBoundImageItem :exec
-UPDATE afv_image_item SET status = 2, error_msg = ?, update_time = UTC_TIMESTAMP()
-WHERE id = ? AND status = 0 AND deleted = 0;
+-- name: FailBoundImageItem :execrows
+UPDATE afv_image_item SET status = 2, error_msg = ?, version = version + 1, update_time = UTC_TIMESTAMP()
+WHERE id = ? AND version = ? AND status = 0 AND deleted = 0;
 
 -- name: CountSucceededImageItems :one
 SELECT COUNT(*) FROM afv_image_item WHERE task_id = ? AND deleted = 0 AND status = 1;
